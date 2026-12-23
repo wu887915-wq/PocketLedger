@@ -40,6 +40,9 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE timestamp >= :startMillis AND timestamp < :endMillis ORDER BY timestamp DESC")
     fun observeByDateRange(startMillis: Long, endMillis: Long): Flow<List<Transaction>>
 
+    @Query("SELECT * FROM transactions WHERE timestamp >= :startMillis AND timestamp < :endMillis ORDER BY timestamp DESC")
+    suspend fun getByDateRange(startMillis: Long, endMillis: Long): List<Transaction>
+
     @Query("SELECT * FROM transactions WHERE rateStatus = 'ESTIMATED'")
     suspend fun getEstimatedTransactions(): List<Transaction>
 
@@ -104,6 +107,12 @@ interface CurrencyDao {
 interface TemplateDao {
     @Query("SELECT * FROM templates ORDER BY sortOrder ASC, id DESC")
     fun observeAll(): Flow<List<TransactionTemplateEntity>>
+
+    @Query("SELECT * FROM templates ORDER BY sortOrder ASC, id DESC LIMIT :limit")
+    suspend fun getTopTemplates(limit: Int): List<TransactionTemplateEntity>
+
+    @Query("SELECT * FROM templates WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): TransactionTemplateEntity?
 
     @Upsert
     suspend fun upsert(template: TransactionTemplateEntity)

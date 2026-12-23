@@ -1,24 +1,36 @@
 package com.example.pocketledger
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.pocketledger.ui.components.CategoryAvatar
+import com.example.pocketledger.ui.components.CurrencyBadge
+import com.example.pocketledger.ui.components.LedgerCard
+import com.example.pocketledger.ui.components.RateStatusBadge
+import com.example.pocketledger.ui.components.categoryAccentColor
+import com.example.pocketledger.ui.theme.LedgerMoneyStyles
+import com.example.pocketledger.ui.theme.LedgerTheme
+import com.example.pocketledger.ui.theme.tabularNumbers
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Locale
@@ -32,6 +44,7 @@ fun NewTransactionPagerDialog(
     currencyMap: Map<String, CurrencyEntity>,
     categories: List<CategoryEntity>,
     latestRates: Map<String, Double>,
+    initialPrefillTemplate: TransactionTemplateEntity? = null,
     onDismiss: () -> Unit,
     onSaveTransaction: (Transaction) -> Unit,
     onQuickRecordTemplate: (TransactionTemplateEntity) -> Unit,
@@ -47,26 +60,38 @@ fun NewTransactionPagerDialog(
     // 第 0 页为左侧「模板」，第 1 页为默认打开的「记一笔」表单
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 2 })
 
-    var prefillTemplate by remember { mutableStateOf<TransactionTemplateEntity?>(null) }
-    var prefillVersion by remember { mutableIntStateOf(0) }
+    var prefillTemplate by remember(initialPrefillTemplate) {
+        mutableStateOf(initialPrefillTemplate)
+    }
+    var prefillVersion by remember(initialPrefillTemplate) {
+        mutableIntStateOf(if (initialPrefillTemplate != null) 1 else 0)
+    }
     var showTemplateEditor by remember { mutableStateOf(false) }
     var editingTemplate by remember { mutableStateOf<TransactionTemplateEntity?>(null) }
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
         Surface(
-            shape = MaterialTheme.shapes.extraLarge,
-            tonalElevation = 6.dp,
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
             modifier = Modifier
-                .fillMaxWidth(0.94f)
+                .fillMaxWidth(0.95f)
                 .fillMaxHeight(0.86f)
+                .imePadding()
+                .navigationBarsPadding()
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(16.dp)
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -77,33 +102,41 @@ fun NewTransactionPagerDialog(
                         FilterChip(
                             selected = pagerState.currentPage == 0,
                             onClick = { scope.launch { pagerState.animateScrollToPage(0) } },
-                            label = { Text("← 模板 (${templates.size})") }
+                            label = {
+                                Text(
+                                    text = "← 模板 (${templates.size})",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
                         )
                         FilterChip(
                             selected = pagerState.currentPage == 1,
                             onClick = { scope.launch { pagerState.animateScrollToPage(1) } },
-                            label = { Text("记一笔") }
+                            label = {
+                                Text(
+                                    text = "记一笔",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
                         )
                     }
                     TextButton(
                         onClick = onDismiss,
                         contentPadding = PaddingValues(horizontal = 8.dp)
                     ) {
-                        Text("关闭")
+                        Text(
+                            text = "关闭",
+                            fontSize = 15.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
 
-                Text(
-                    text = if (pagerState.currentPage == 1) {
-                        "向右滑动可切到左侧「常用模板」一键记账"
-                    } else {
-                        "点击「一键记账」直接入库，点卡片带入编辑"
-                    },
-                    fontSize = 11.sp,
-                    color = Color.Gray
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(modifier = Modifier.height(14.dp))
 
                 HorizontalPager(
                     state = pagerState,
@@ -198,19 +231,27 @@ fun EditTransactionDialog(
 ) {
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
         Surface(
-            shape = MaterialTheme.shapes.extraLarge,
-            tonalElevation = 6.dp,
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
             modifier = Modifier
-                .fillMaxWidth(0.94f)
+                .fillMaxWidth(0.95f)
                 .fillMaxHeight(0.84f)
+                .imePadding()
+                .navigationBarsPadding()
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(16.dp)
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -219,14 +260,20 @@ fun EditTransactionDialog(
                 ) {
                     Text(
                         text = "编辑账单",
-                        style = MaterialTheme.typography.titleLarge,
+                        fontSize = 22.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     TextButton(onClick = onDismiss) {
-                        Text("关闭")
+                        Text(
+                            text = "关闭",
+                            fontSize = 15.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
                 Spacer(modifier = Modifier.height(6.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(modifier = Modifier.height(14.dp))
                 TransactionFormBody(
                     initialTransaction = initialTransaction,
                     prefillTemplate = null,
@@ -249,7 +296,6 @@ fun EditTransactionDialog(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TemplateListPane(
     templates: List<TransactionTemplateEntity>,
@@ -260,6 +306,8 @@ private fun TemplateListPane(
     onQuickRecord: (TransactionTemplateEntity) -> Unit,
     onPrefill: (TransactionTemplateEntity) -> Unit
 ) {
+    val ledgerColors = LedgerTheme.colors
+
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -268,18 +316,20 @@ private fun TemplateListPane(
         ) {
             Text(
                 text = "常用开销模板",
-                style = MaterialTheme.typography.titleMedium,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold
             )
-            FilledTonalButton(
+            OutlinedButton(
                 onClick = onAddTemplate,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
             ) {
-                Text("+ 新增模板", fontSize = 13.sp)
+                Text("+ 新增模板", fontSize = 15.sp, fontWeight = FontWeight.Medium)
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         if (templates.isEmpty()) {
             Box(
@@ -288,41 +338,46 @@ private fun TemplateListPane(
             ) {
                 Text(
                     text = "还没有常用模板\n点击右上角「+ 新增模板」添加每日通勤等高频条目",
-                    color = Color.Gray,
-                    fontSize = 13.sp
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 15.sp,
+                    lineHeight = 22.sp,
+                    textAlign = TextAlign.Center
                 )
             }
         } else {
             LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(bottom = 12.dp)
             ) {
                 items(templates, key = { it.id }) { tpl ->
                     val sign = if (tpl.type == TransactionType.EXPENSE) "-" else "+"
                     val amountColor = if (tpl.type == TransactionType.EXPENSE) {
-                        Color(0xFFD32F2F)
+                        ledgerColors.expense
                     } else {
-                        Color(0xFF2E7D32)
+                        ledgerColors.income
                     }
                     val symbol = DefaultLedgerSeed.symbolFor(tpl.currency, currencyMap)
+                    val avatarColor = categoryAccentColor(tpl.category, ledgerColors.chartPalette)
 
-                    Card(
+                    LedgerCard(
                         onClick = { onPrefill(tpl) },
-                        modifier = Modifier.fillMaxWidth()
+                        containerColor = MaterialTheme.colorScheme.background
                     ) {
                         Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                CategoryAvatar(category = tpl.category, color = avatarColor, size = 40.dp)
+                                Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = tpl.name,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 15.sp
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                     val sub = buildString {
                                         append(if (tpl.type == TransactionType.EXPENSE) "支出" else "收入")
@@ -333,40 +388,62 @@ private fun TemplateListPane(
                                             append(tpl.note)
                                         }
                                     }
-                                    Text(text = sub, fontSize = 12.sp, color = Color.Gray)
+                                    Text(
+                                        text = sub,
+                                        fontSize = 13.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
-                                Text(
-                                    text = "$sign${formatMoney(tpl.amountInCents, symbol)}",
-                                    color = amountColor,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (tpl.currency != BASE_CURRENCY_CODE) {
+                                        CurrencyBadge(code = tpl.currency)
+                                    }
+                                    Text(
+                                        text = "$sign${formatMoney(tpl.amountInCents, symbol)}",
+                                        color = amountColor,
+                                        style = LedgerMoneyStyles.rowPrimary.copy(fontSize = 17.sp)
+                                    )
+                                }
                             }
+
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     TextButton(
                                         onClick = { onEditTemplate(tpl) },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                                     ) {
-                                        Text("编辑", fontSize = 12.sp)
+                                        Text(
+                                            text = "编辑",
+                                            fontSize = 14.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
                                     TextButton(
                                         onClick = { onDeleteTemplate(tpl) },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                                     ) {
-                                        Text("删除", fontSize = 12.sp, color = Color(0xFFD32F2F))
+                                        Text(
+                                            text = "删除",
+                                            fontSize = 14.sp,
+                                            color = ledgerColors.expense
+                                        )
                                     }
                                 }
                                 Button(
                                     onClick = { onQuickRecord(tpl) },
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
                                 ) {
-                                    Text("一键记账", fontSize = 13.sp)
+                                    Text("一键记账", fontSize = 15.sp, fontWeight = FontWeight.Medium)
                                 }
                             }
                         }
@@ -391,12 +468,10 @@ private fun TemplateEditorDialog(
     onConfirm: (TransactionTemplateEntity) -> Unit
 ) {
     val isEditing = initial != null
-    val defaultCurrency = CurrencySelectorLogic.topCurrencies(currencies, topCount = 3)
-        .firstOrNull()?.code ?: BASE_CURRENCY_CODE
 
     var nameText by remember { mutableStateOf(initial?.name ?: "") }
     var selectedType by remember { mutableStateOf(initial?.type ?: TransactionType.EXPENSE) }
-    var selectedCurrency by remember { mutableStateOf(initial?.currency ?: defaultCurrency) }
+    var selectedCurrency by remember { mutableStateOf(initial?.currency ?: BASE_CURRENCY_CODE) }
 
     val availableCategories = remember(categories, selectedType) {
         categories.filter { it.type == selectedType }
@@ -434,32 +509,33 @@ private fun TemplateEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (isEditing) "编辑模板" else "新增常用模板") },
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = {
+            Text(
+                text = if (isEditing) "编辑模板" else "新增常用模板",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 OutlinedTextField(
                     value = nameText,
                     onValueChange = { nameText = it },
                     label = { Text("模板名称（如 每日通勤）") },
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                    shape = RoundedCornerShape(12.dp),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = selectedType == TransactionType.EXPENSE,
-                        onClick = { selectedType = TransactionType.EXPENSE },
-                        label = { Text("支出") }
-                    )
-                    FilterChip(
-                        selected = selectedType == TransactionType.INCOME,
-                        onClick = { selectedType = TransactionType.INCOME },
-                        label = { Text("收入") }
-                    )
-                }
+                TypeSegmentedSelector(
+                    selectedType = selectedType,
+                    onSelectType = { selectedType = it }
+                )
 
                 CurrencySelectorSection(
                     currencies = currencies,
@@ -477,6 +553,8 @@ private fun TemplateEditorDialog(
                         }
                     },
                     label = { Text("默认金额 ($selectedCurrency)") },
+                    textStyle = LedgerMoneyStyles.metric.copy(fontSize = 20.sp),
+                    shape = RoundedCornerShape(12.dp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -496,6 +574,8 @@ private fun TemplateEditorDialog(
                     value = noteText,
                     onValueChange = { noteText = it },
                     label = { Text("默认备注（可选）") },
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                    shape = RoundedCornerShape(12.dp),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -520,15 +600,142 @@ private fun TemplateEditorDialog(
                 },
                 enabled = canSave
             ) {
-                Text(if (isEditing) "更新模板" else "保存模板")
+                Text(if (isEditing) "更新模板" else "保存模板", fontSize = 15.sp)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("取消")
+                Text("取消", fontSize = 15.sp)
             }
         }
     )
+}
+
+@Composable
+private fun TypeSegmentedSelector(
+    selectedType: TransactionType,
+    onSelectType: (TransactionType) -> Unit
+) {
+    val ledgerColors = LedgerTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        val isExpense = selectedType == TransactionType.EXPENSE
+        Surface(
+            onClick = { onSelectType(TransactionType.EXPENSE) },
+            modifier = Modifier
+                .weight(1f)
+                .height(50.dp),
+            shape = RoundedCornerShape(14.dp),
+            color = if (isExpense) ledgerColors.expenseContainer else MaterialTheme.colorScheme.background,
+            border = BorderStroke(
+                width = if (isExpense) 1.5.dp else 1.dp,
+                color = if (isExpense) ledgerColors.expense else MaterialTheme.colorScheme.outlineVariant
+            )
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = "支出",
+                    fontSize = 18.sp,
+                    fontWeight = if (isExpense) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (isExpense) ledgerColors.expense else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        val isIncome = selectedType == TransactionType.INCOME
+        Surface(
+            onClick = { onSelectType(TransactionType.INCOME) },
+            modifier = Modifier
+                .weight(1f)
+                .height(50.dp),
+            shape = RoundedCornerShape(14.dp),
+            color = if (isIncome) ledgerColors.incomeContainer else MaterialTheme.colorScheme.background,
+            border = BorderStroke(
+                width = if (isIncome) 1.5.dp else 1.dp,
+                color = if (isIncome) ledgerColors.income else MaterialTheme.colorScheme.outlineVariant
+            )
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = "收入",
+                    fontSize = 18.sp,
+                    fontWeight = if (isIncome) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (isIncome) ledgerColors.income else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FormRowTile(
+    title: String,
+    primaryValue: String,
+    secondaryValue: String? = null,
+    badge: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.background,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.End
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (badge != null) badge()
+                    Text(
+                        text = primaryValue,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.titleMedium.tabularNumbers(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (!secondaryValue.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = secondaryValue,
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall.tabularNumbers(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "›",
+                fontSize = 20.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -553,16 +760,16 @@ private fun TransactionFormBody(
     val scope = rememberCoroutineScope()
     val isEditing = initialTransaction != null
 
-    val defaultCurrency = remember(currencies) {
-        CurrencySelectorLogic.topCurrencies(currencies, topCount = 3)
-            .firstOrNull()?.code ?: BASE_CURRENCY_CODE
-    }
-
     var selectedType by remember {
-        mutableStateOf(initialTransaction?.type ?: TransactionType.EXPENSE)
+        mutableStateOf(
+            initialTransaction?.type ?: prefillTemplate?.type ?: TransactionType.EXPENSE
+        )
     }
+    // 新建记账默认人民币，需要外币时点进「币种」再修改
     var selectedCurrency by remember {
-        mutableStateOf(initialTransaction?.currency ?: defaultCurrency)
+        mutableStateOf(
+            initialTransaction?.currency ?: prefillTemplate?.currency ?: BASE_CURRENCY_CODE
+        )
     }
 
     val typedCategories = remember(categories, selectedType) {
@@ -571,6 +778,7 @@ private fun TransactionFormBody(
     var selectedCategory by remember {
         mutableStateOf(
             initialTransaction?.category
+                ?: prefillTemplate?.category
                 ?: typedCategories.firstOrNull()?.name
                 ?: DefaultLedgerSeed.expenseCategories.first()
         )
@@ -584,15 +792,21 @@ private fun TransactionFormBody(
 
     var amountText by remember {
         mutableStateOf(
-            if (initialTransaction != null) {
-                String.format(Locale.US, "%.2f", initialTransaction.amountInCents / 100.0)
-            } else {
-                ""
+            when {
+                initialTransaction != null -> String.format(Locale.US, "%.2f", initialTransaction.amountInCents / 100.0)
+                prefillTemplate != null -> String.format(Locale.US, "%.2f", prefillTemplate.amountInCents / 100.0)
+                else -> ""
             }
         )
     }
     var noteText by remember {
-        mutableStateOf(initialTransaction?.note ?: "")
+        mutableStateOf(
+            when {
+                initialTransaction != null -> initialTransaction.note
+                prefillTemplate != null -> TemplateTransactionBuilder.resolveNote(prefillTemplate)
+                else -> ""
+            }
+        )
     }
     var selectedTimestamp by remember {
         mutableStateOf(initialTransaction?.timestamp ?: System.currentTimeMillis())
@@ -626,12 +840,16 @@ private fun TransactionFormBody(
     var isFetchingRate by remember { mutableStateOf(false) }
     var skipInitialAutoFetch by remember { mutableStateOf(isEditing) }
 
+    // 三个点进展开的子弹窗开关
+    var showCurrencyRateDialog by remember { mutableStateOf(false) }
+    var showDateTimeDialog by remember { mutableStateOf(false) }
+    var showCategoryNoteDialog by remember { mutableStateOf(false) }
+
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
 
     val selectedDateKey = remember(selectedTimestamp) { formatDateKey(selectedTimestamp) }
 
-    // 从模板页带入数据时回填表单字段
     LaunchedEffect(prefillVersion) {
         if (prefillVersion > 0 && prefillTemplate != null) {
             selectedType = prefillTemplate.type
@@ -706,175 +924,139 @@ private fun TransactionFormBody(
     val previewBaseCents = if (parsedAmount != null && parsedAmount > 0 && parsedRate != null && parsedRate > 0) {
         (parsedAmount * 100 * parsedRate).roundToLong()
     } else null
+    val currencySymbol = DefaultLedgerSeed.symbolFor(selectedCurrency, currencyMap)
+    val currencyName = currencyMap[selectedCurrency]?.name ?: selectedCurrency
 
     Column(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = selectedType == TransactionType.EXPENSE,
-                    onClick = { selectedType = TransactionType.EXPENSE },
-                    label = { Text("支出") }
-                )
-                FilterChip(
-                    selected = selectedType == TransactionType.INCOME,
-                    onClick = { selectedType = TransactionType.INCOME },
-                    label = { Text("收入") }
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { showDatePicker = true },
-                    modifier = Modifier.weight(1.3f),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                ) {
-                    Text(formatDateOnly(selectedTimestamp), fontSize = 13.sp)
-                }
-                OutlinedButton(
-                    onClick = { showTimePicker = true },
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                ) {
-                    Text(formatHourMinuteOnly(selectedTimestamp), fontSize = 13.sp)
-                }
-            }
-
-            CurrencySelectorSection(
-                currencies = currencies,
-                selectedCode = selectedCurrency,
-                onSelectCode = { selectedCurrency = it },
-                onSaveCurrency = onSaveCurrency,
-                onDeleteCurrency = onDeleteCurrency
+            // 1. 支出 / 收入选择（大号醒目）
+            TypeSegmentedSelector(
+                selectedType = selectedType,
+                onSelectType = { selectedType = it }
             )
 
-            OutlinedTextField(
-                value = amountText,
-                onValueChange = { input ->
-                    if (input.isEmpty() || input.matches(Regex("^\\d*\\.?\\d{0,2}$"))) {
-                        amountText = input
-                    }
-                },
-                label = { Text("金额 ($selectedCurrency)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
+            // 2. 金额输入（独立大号模块）
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.background,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
-            )
-
-            if (selectedCurrency != BASE_CURRENCY_CODE) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    Text(
+                        text = "金额 ($selectedCurrency)",
+                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     OutlinedTextField(
-                        value = rateText,
+                        value = amountText,
                         onValueChange = { input ->
-                            if (input.isEmpty() || input.matches(Regex("^\\d*\\.?\\d{0,6}$"))) {
-                                rateText = input
-                                rateStatus = RateStatus.LOCKED
-                                rateHint = "已手动修改并自动锁定汇率"
+                            if (input.isEmpty() || input.matches(Regex("^\\d*\\.?\\d{0,2}$"))) {
+                                amountText = input
                             }
                         },
-                        label = { Text("汇率 (1 $selectedCurrency = ? CNY)") },
+                        placeholder = {
+                            Text(
+                                text = "0.00",
+                                style = LedgerMoneyStyles.hero.copy(fontSize = 30.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                            )
+                        },
+                        prefix = {
+                            Text(
+                                text = "$currencySymbol ",
+                                style = LedgerMoneyStyles.hero.copy(fontSize = 26.sp),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        },
+                        textStyle = LedgerMoneyStyles.hero.copy(
+                            fontSize = 30.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        shape = RoundedCornerShape(12.dp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedButton(
-                        onClick = {
-                            scope.launch {
-                                fetchOnlineRate(selectedCurrency, selectedTimestamp, autoAdjustStatus = false)
-                            }
-                        },
-                        enabled = !isFetchingRate,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 14.dp)
-                    ) {
-                        Text(if (isFetchingRate) "..." else "查当日", fontSize = 12.sp)
+                    if (selectedCurrency != BASE_CURRENCY_CODE && previewBaseCents != null) {
+                        Text(
+                            text = "折合 ≈ ${formatMoney(previewBaseCents, "¥")}",
+                            style = LedgerMoneyStyles.metric.copy(fontSize = 15.sp),
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
-                }
-
-                if (rateHint.isNotBlank()) {
-                    Text(
-                        text = rateHint,
-                        fontSize = 11.sp,
-                        color = Color.Gray
-                    )
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    FilterChip(
-                        selected = rateStatus == RateStatus.LOCKED,
-                        onClick = { rateStatus = RateStatus.LOCKED },
-                        label = { Text("锁定汇率", fontSize = 12.sp) }
-                    )
-                    FilterChip(
-                        selected = rateStatus == RateStatus.ESTIMATED,
-                        onClick = { rateStatus = RateStatus.ESTIMATED },
-                        label = { Text("浮动预估", fontSize = 12.sp) }
-                    )
-                }
-
-                Text(
-                    text = if (rateStatus == RateStatus.LOCKED) {
-                        "已锁定：固定按当前输入框汇率折算，之后不再随市场变动"
-                    } else {
-                        "浮动预估：到期前按最新汇率动态折算，到期后打开 App 自动结算锁定"
-                    },
-                    fontSize = 11.sp,
-                    color = Color.Gray
-                )
-
-                if (previewBaseCents != null) {
-                    Text(
-                        text = "预计折合 ≈ ${formatMoney(previewBaseCents, "¥")}",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
                 }
             }
 
-            CategorySelectorSection(
-                type = selectedType,
-                categories = categories,
-                selectedCategory = selectedCategory,
-                onSelectCategory = { selectedCategory = it },
-                onAddCategory = onAddCategory,
-                onRenameCategory = onRenameCategory,
-                onDeleteCategory = onDeleteCategory
+            // 3. 币种（打包币种 + 汇率 + 锁定状态，默认 CNY，点进修改）
+            FormRowTile(
+                title = "币种",
+                primaryValue = if (selectedCurrency == BASE_CURRENCY_CODE) {
+                    "$selectedCurrency · $currencyName"
+                } else {
+                    "$selectedCurrency · ${if (isFetchingRate) "获取中..." else rateText}"
+                },
+                secondaryValue = if (selectedCurrency == BASE_CURRENCY_CODE) {
+                    "默认基准币种，点击可切换外币与汇率"
+                } else {
+                    if (rateStatus == RateStatus.ESTIMATED) "浮动预估 · 点此修改汇率或锁定"
+                    else "已锁定汇率 · 点此查看或修改"
+                },
+                badge = if (selectedCurrency != BASE_CURRENCY_CODE) {
+                    {
+                        RateStatusBadge(
+                            label = if (rateStatus == RateStatus.ESTIMATED) "预估" else "已锁",
+                            isEstimated = rateStatus == RateStatus.ESTIMATED
+                        )
+                    }
+                } else null,
+                onClick = { showCurrencyRateDialog = true }
             )
 
-            OutlinedTextField(
-                value = noteText,
-                onValueChange = { noteText = it },
-                label = { Text("备注（可选）") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+            // 4. 时间（封装成一格，点进调整具体日期与时间）
+            FormRowTile(
+                title = "时间",
+                primaryValue = "${formatDateOnly(selectedTimestamp)}  ${formatHourMinuteOnly(selectedTimestamp)}",
+                secondaryValue = if (isFutureDate(selectedTimestamp)) "未来日期 · 点此调整日期与时间" else "点击调整日期与时间",
+                onClick = { showDateTimeDialog = true }
+            )
+
+            // 5. 分类与备注（打包成一栏，点进选择分类与编写备注）
+            FormRowTile(
+                title = "分类",
+                primaryValue = selectedCategory.ifBlank { "请选择分类" },
+                secondaryValue = if (noteText.isNotBlank()) "备注：${noteText.trim()}" else "点击选择分类或填写备注",
+                onClick = { showCategoryNoteDialog = true }
             )
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(12.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Spacer(modifier = Modifier.height(12.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(onClick = onDismiss) {
-                Text("取消")
+            OutlinedButton(
+                onClick = onDismiss,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+            ) {
+                Text("取消", fontSize = 16.sp)
             }
-            Spacer(modifier = Modifier.width(8.dp))
             Button(
                 onClick = {
                     val value = amountText.toDoubleOrNull()
@@ -897,11 +1079,215 @@ private fun TransactionFormBody(
                 },
                 enabled = parsedAmount != null && parsedAmount > 0 &&
                         parsedRate != null && parsedRate > 0 &&
-                        selectedCategory.isNotBlank() && !isFetchingRate
+                        selectedCategory.isNotBlank() && !isFetchingRate,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .weight(1.4f)
+                    .height(48.dp)
             ) {
-                Text(if (isEditing) "更新" else "保存")
+                Text(
+                    text = if (isEditing) "更新账单" else "保存账单",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
+    }
+
+    // 子弹窗 1：币种、汇率与锁定设置
+    if (showCurrencyRateDialog) {
+        AlertDialog(
+            onDismissRequest = { showCurrencyRateDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("币种与汇率设置", fontSize = 20.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(
+                        text = "选择币种（快捷栏保留最常用 3 种）",
+                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    CurrencySelectorSection(
+                        currencies = currencies,
+                        selectedCode = selectedCurrency,
+                        onSelectCode = { selectedCurrency = it },
+                        onSaveCurrency = onSaveCurrency,
+                        onDeleteCurrency = onDeleteCurrency
+                    )
+
+                    if (selectedCurrency == BASE_CURRENCY_CODE) {
+                        Text(
+                            text = "当前为基准币种人民币 (CNY)，无需折算汇率。",
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = rateText,
+                                onValueChange = { input ->
+                                    if (input.isEmpty() || input.matches(Regex("^\\d*\\.?\\d{0,6}$"))) {
+                                        rateText = input
+                                        rateStatus = RateStatus.LOCKED
+                                        rateHint = "已手动修改并自动锁定汇率"
+                                    }
+                                },
+                                label = { Text("汇率 (1 $selectedCurrency = ? CNY)") },
+                                textStyle = LedgerMoneyStyles.metric.copy(fontSize = 18.sp),
+                                shape = RoundedCornerShape(12.dp),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        fetchOnlineRate(selectedCurrency, selectedTimestamp, autoAdjustStatus = false)
+                                    }
+                                },
+                                enabled = !isFetchingRate,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp)
+                            ) {
+                                Text(if (isFetchingRate) "..." else "查当日", fontSize = 14.sp)
+                            }
+                        }
+
+                        if (rateHint.isNotBlank()) {
+                            Text(
+                                text = rateHint,
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            FilterChip(
+                                selected = rateStatus == RateStatus.LOCKED,
+                                onClick = { rateStatus = RateStatus.LOCKED },
+                                label = { Text("锁定汇率", fontSize = 15.sp) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            FilterChip(
+                                selected = rateStatus == RateStatus.ESTIMATED,
+                                onClick = { rateStatus = RateStatus.ESTIMATED },
+                                label = { Text("浮动预估", fontSize = 15.sp) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        Text(
+                            text = if (rateStatus == RateStatus.LOCKED) {
+                                "已锁定：固定按当前汇率折算，之后不再随市场变动。"
+                            } else {
+                                "浮动预估：到期前按实时汇率动态折算，到期后自动结算锁定。"
+                            },
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        if (previewBaseCents != null) {
+                            Text(
+                                text = "预计折合 ≈ ${formatMoney(previewBaseCents, "¥")}",
+                                style = LedgerMoneyStyles.metric.copy(fontSize = 16.sp),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showCurrencyRateDialog = false }) {
+                    Text("完成", fontSize = 15.sp)
+                }
+            }
+        )
+    }
+
+    // 子弹窗 2：调整具体日期与时间
+    if (showDateTimeDialog) {
+        AlertDialog(
+            onDismissRequest = { showDateTimeDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("选择日期与时间", fontSize = 20.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FormRowTile(
+                        title = "日期",
+                        primaryValue = formatDateOnly(selectedTimestamp),
+                        onClick = { showDatePicker = true }
+                    )
+                    FormRowTile(
+                        title = "时间",
+                        primaryValue = formatHourMinuteOnly(selectedTimestamp),
+                        onClick = { showTimePicker = true }
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showDateTimeDialog = false }) {
+                    Text("完成", fontSize = 15.sp)
+                }
+            }
+        )
+    }
+
+    // 子弹窗 3：选择分类与填写备注
+    if (showCategoryNoteDialog) {
+        AlertDialog(
+            onDismissRequest = { showCategoryNoteDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("分类与备注", fontSize = 20.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(
+                        text = if (selectedType == TransactionType.EXPENSE) "选择支出分类" else "选择收入分类",
+                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    CategorySelectorSection(
+                        type = selectedType,
+                        categories = categories,
+                        selectedCategory = selectedCategory,
+                        onSelectCategory = { selectedCategory = it },
+                        onAddCategory = onAddCategory,
+                        onRenameCategory = onRenameCategory,
+                        onDeleteCategory = onDeleteCategory
+                    )
+                    OutlinedTextField(
+                        value = noteText,
+                        onValueChange = { noteText = it },
+                        label = { Text("备注（可选）") },
+                        placeholder = { Text("例如：午饭、地铁通勤") },
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                        shape = RoundedCornerShape(12.dp),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showCategoryNoteDialog = false }) {
+                    Text("完成", fontSize = 15.sp)
+                }
+            }
+        )
     }
 
     if (showDatePicker) {
@@ -937,12 +1323,12 @@ private fun TransactionFormBody(
                         showDatePicker = false
                     }
                 ) {
-                    Text("确定")
+                    Text("确定", fontSize = 15.sp)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDatePicker = false }) {
-                    Text("取消")
+                    Text("取消", fontSize = 15.sp)
                 }
             }
         ) {
@@ -960,7 +1346,8 @@ private fun TransactionFormBody(
 
         AlertDialog(
             onDismissRequest = { showTimePicker = false },
-            title = { Text("选择时间") },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("选择时间", fontSize = 20.sp, fontWeight = FontWeight.SemiBold) },
             text = {
                 Box(
                     modifier = Modifier.fillMaxWidth(),
@@ -982,12 +1369,12 @@ private fun TransactionFormBody(
                         showTimePicker = false
                     }
                 ) {
-                    Text("确定")
+                    Text("确定", fontSize = 15.sp)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showTimePicker = false }) {
-                    Text("取消")
+                    Text("取消", fontSize = 15.sp)
                 }
             }
         )

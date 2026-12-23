@@ -2,12 +2,14 @@ package com.example.pocketledger
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,19 +23,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.pocketledger.ui.components.LedgerCard
+import com.example.pocketledger.ui.theme.LedgerMoneyStyles
+import com.example.pocketledger.ui.theme.LedgerTheme
+import com.example.pocketledger.ui.theme.tabularNumbers
 import kotlinx.coroutines.launch
 import java.util.Locale
-
-private val CategoryChartPalette = listOf(
-    Color(0xFF3F51B5),
-    Color(0xFFE91E63),
-    Color(0xFF009688),
-    Color(0xFFFF9800),
-    Color(0xFF9C27B0),
-    Color(0xFF2196F3),
-    Color(0xFF4CAF50),
-    Color(0xFF795548)
-)
 
 @Composable
 fun MonthlyStatsScreen(
@@ -108,8 +103,8 @@ fun MonthlyStatsScreen(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(top = 6.dp, bottom = 28.dp)
     ) {
         item(key = "month_selector") {
             MonthSelectorBar(
@@ -130,7 +125,7 @@ fun MonthlyStatsScreen(
         }
 
         item(key = "export_action") {
-            Button(
+            OutlinedButton(
                 onClick = {
                     if (report.transactions.isEmpty()) {
                         scope.launch {
@@ -145,14 +140,17 @@ fun MonthlyStatsScreen(
                     }
                 },
                 enabled = !isExporting,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
                     text = if (isExporting) {
                         "正在导出 CSV..."
                     } else {
-                        "一键导出 ${report.yearMonth.fileKey()} 月度报表 (CSV)"
-                    }
+                        "导出 ${report.yearMonth.fileKey()} 月度报表 (CSV)"
+                    },
+                    style = MaterialTheme.typography.labelLarge
                 )
             }
         }
@@ -162,7 +160,8 @@ fun MonthlyStatsScreen(
                 selectedType = selectedStatType,
                 onSelectType = { selectedStatType = it },
                 totalCents = activeTypeTotalCents,
-                categories = activeCategories
+                categories = activeCategories,
+                periodPrefix = "当月"
             )
         }
 
@@ -170,19 +169,18 @@ fun MonthlyStatsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp),
+                    .padding(top = 4.dp, start = 4.dp, end = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "当月明细 (${report.transactions.size})",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    style = MaterialTheme.typography.titleMedium.tabularNumbers()
                 )
                 Text(
                     text = "点击条目可修改",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.Gray
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -192,24 +190,35 @@ fun MonthlyStatsScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 28.dp),
+                        .padding(vertical = 32.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "${report.yearMonth.displayLabel()}暂无账单记录",
-                        color = Color.Gray
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
         } else {
-            items(report.transactions, key = { it.id }) { item ->
-                TransactionRow(
-                    transaction = item,
-                    latestRates = latestRates,
-                    currencyMap = currencyMap,
-                    onEdit = { onEditTransaction(item) },
-                    onDelete = { onDeleteTransaction(item) }
-                )
+            item(key = "monthly_transactions_card") {
+                LedgerCard {
+                    report.transactions.forEachIndexed { idx, item ->
+                        TransactionRowContent(
+                            transaction = item,
+                            latestRates = latestRates,
+                            currencyMap = currencyMap,
+                            onEdit = { onEditTransaction(item) },
+                            onDelete = { onDeleteTransaction(item) }
+                        )
+                        if (idx < report.transactions.lastIndex) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -242,17 +251,19 @@ private fun MonthSelectorBar(
     ) {
         OutlinedButton(
             onClick = onPrevious,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shape = RoundedCornerShape(10.dp),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
         ) {
-            Text("< 上月", fontSize = 13.sp)
+            Text("< 上月", style = MaterialTheme.typography.labelMedium)
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onOpenPicker) {
                 Text(
                     text = "${selectedYearMonth.displayLabel()} ▾",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold
+                    style = MaterialTheme.typography.titleMedium.tabularNumbers(),
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
             if (!isCurrentMonth) {
@@ -260,16 +271,18 @@ private fun MonthSelectorBar(
                     onClick = onResetCurrent,
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                 ) {
-                    Text("本月", fontSize = 12.sp)
+                    Text("本月", style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
 
         OutlinedButton(
             onClick = onNext,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shape = RoundedCornerShape(10.dp),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
         ) {
-            Text("下月 >", fontSize = 13.sp)
+            Text("下月 >", style = MaterialTheme.typography.labelMedium)
         }
     }
 }
@@ -279,13 +292,9 @@ private fun MonthlySummaryCard(
     report: MonthlyReport,
     rateSyncStatus: String
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer
-        )
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+    val ledgerColors = LedgerTheme.colors
+    LedgerCard {
+        Column(modifier = Modifier.padding(20.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -293,40 +302,69 @@ private fun MonthlySummaryCard(
             ) {
                 Text(
                     text = "${report.yearMonth.displayLabel()} 折合结余 (CNY)",
-                    style = MaterialTheme.typography.labelMedium
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
                     text = "共 ${report.transactions.size} 笔",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                    style = LedgerMoneyStyles.caption,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = formatMoney(report.balanceCents, "¥"),
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold
+                style = LedgerMoneyStyles.hero,
+                color = MaterialTheme.colorScheme.onSurface
             )
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(modifier = Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("当月支出：${formatMoney(report.totalExpenseCents, "¥")}")
-                Text("当月收入：${formatMoney(report.totalIncomeCents, "¥")}")
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "当月支出",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = formatMoney(report.totalExpenseCents, "¥"),
+                        style = LedgerMoneyStyles.metric,
+                        color = ledgerColors.expense
+                    )
+                }
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "当月收入",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = formatMoney(report.totalIncomeCents, "¥"),
+                        style = LedgerMoneyStyles.metric,
+                        color = ledgerColors.income
+                    )
+                }
             }
             if (report.estimatedCount > 0) {
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = "含 ${report.estimatedCount} 笔未来预估账单，按当前实时汇率折算",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.primary
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ledgerColors.estimated
                 )
             }
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = rateSyncStatus,
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f)
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -341,11 +379,12 @@ internal fun CategoryBreakdownCard(
     periodPrefix: String = "当月"
 ) {
     val typeLabel = if (selectedType == TransactionType.EXPENSE) "支出" else "收入"
+    val chartPalette = LedgerTheme.colors.chartPalette
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    LedgerCard {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -353,9 +392,8 @@ internal fun CategoryBreakdownCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "分类构成",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    text = "分类占比",
+                    style = MaterialTheme.typography.titleMedium
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
@@ -375,28 +413,36 @@ internal fun CategoryBreakdownCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 20.dp),
+                        .padding(vertical = 24.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("${periodPrefix}暂无${typeLabel}记录", color = Color.Gray, fontSize = 13.sp)
+                    Text(
+                        text = "${periodPrefix}暂无${typeLabel}记录",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                 }
             } else {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 4.dp),
+                        .padding(vertical = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     CategoryDonutChart(
                         categories = categories,
+                        palette = chartPalette,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
                         centerLabel = "${periodPrefix}总$typeLabel",
                         centerAmount = formatMoney(totalCents, "¥")
                     )
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     categories.forEachIndexed { index, stat ->
-                        val color = CategoryChartPalette[index % CategoryChartPalette.size]
+                        val color = chartPalette[index % chartPalette.size]
                         CategoryStatItem(stat = stat, color = color)
                     }
                 }
@@ -408,22 +454,31 @@ internal fun CategoryBreakdownCard(
 @Composable
 private fun CategoryDonutChart(
     categories: List<CategoryStat>,
+    palette: List<Color>,
+    trackColor: Color,
     centerLabel: String,
     centerAmount: String
 ) {
     Box(
-        modifier = Modifier.size(164.dp),
+        modifier = Modifier.size(172.dp),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val strokeWidth = 22.dp.toPx()
+            val strokeWidth = 20.dp.toPx()
             val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+            drawArc(
+                color = trackColor,
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                style = stroke
+            )
             var startAngle = -90f
             categories.forEachIndexed { index, stat ->
                 val sweep = (stat.ratio * 360.0).toFloat()
                 if (sweep > 0f) {
                     drawArc(
-                        color = CategoryChartPalette[index % CategoryChartPalette.size],
+                        color = palette[index % palette.size],
                         startAngle = startAngle,
                         sweepAngle = sweep,
                         useCenter = false,
@@ -436,13 +491,14 @@ private fun CategoryDonutChart(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = centerLabel,
-                fontSize = 11.sp,
-                color = Color.Gray
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = centerAmount,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
+                style = LedgerMoneyStyles.metric,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -455,47 +511,47 @@ private fun CategoryStatItem(
     stat: CategoryStat,
     color: Color
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(10.dp)
+                    .size(9.dp)
                     .clip(CircleShape)
                     .background(color)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = stat.category,
-                fontWeight = FontWeight.Medium,
-                fontSize = 14.sp
+                style = MaterialTheme.typography.titleSmall
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = "${stat.count} 笔",
-                fontSize = 12.sp,
-                color = Color.Gray
+                style = LedgerMoneyStyles.rowSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.weight(1f))
             Text(
                 text = formatMoney(stat.amountInCents, "¥"),
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp
+                style = LedgerMoneyStyles.rowPrimary,
+                color = MaterialTheme.colorScheme.onSurface
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(10.dp))
             Text(
-                text = String.format(Locale.US, "%.1f%%", stat.percentage),
-                fontSize = 12.sp,
-                color = Color.Gray
+                text = String.format(Locale.US, "%5.1f%%", stat.percentage),
+                style = LedgerMoneyStyles.caption,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         LinearProgressIndicator(
             progress = { stat.ratio.toFloat().coerceIn(0f, 1f) },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(6.dp),
+                .height(5.dp)
+                .clip(RoundedCornerShape(3.dp)),
             color = color,
             trackColor = MaterialTheme.colorScheme.surfaceVariant
         )
@@ -513,6 +569,7 @@ private fun YearMonthPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text("选择统计月份") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -523,17 +580,18 @@ private fun YearMonthPickerDialog(
                 ) {
                     OutlinedButton(
                         onClick = { pickingYear -= 1 },
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                     ) {
                         Text("-")
                     }
                     Text(
                         text = "${pickingYear}年",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.titleLarge.tabularNumbers()
                     )
                     OutlinedButton(
                         onClick = { pickingYear += 1 },
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                     ) {
                         Text("+")
@@ -550,7 +608,7 @@ private fun YearMonthPickerDialog(
                             FilterChip(
                                 selected = pickingMonth == month,
                                 onClick = { pickingMonth = month },
-                                label = { Text("${month}月", fontSize = 12.sp) },
+                                label = { Text("${month}月", style = MaterialTheme.typography.labelMedium) },
                                 modifier = Modifier.weight(1f)
                             )
                         }

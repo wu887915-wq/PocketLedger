@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">PocketLedger</string>
+    <string name="widget_description">2x2 快捷查看本月折算收支，一键快速记一笔</string>
 </resources>

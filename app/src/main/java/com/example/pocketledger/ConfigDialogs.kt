@@ -1,20 +1,24 @@
 package com.example.pocketledger
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.pocketledger.ui.components.CurrencyBadge
+import com.example.pocketledger.ui.theme.LedgerMoneyStyles
+import com.example.pocketledger.ui.theme.LedgerTheme
 import kotlinx.coroutines.launch
 
 @Composable
@@ -43,13 +47,13 @@ fun CurrencySelectorSection(
             FilterChip(
                 selected = selectedCode == currency.code,
                 onClick = { onSelectCode(currency.code) },
-                label = { Text(currency.code) }
+                label = { Text(currency.code, fontSize = 15.sp, fontWeight = FontWeight.Medium) }
             )
         }
         item(key = "more_currencies") {
             AssistChip(
                 onClick = { showPicker = true },
-                label = { Text("更多 / 管理") }
+                label = { Text("更多 / 管理", fontSize = 14.sp) }
             )
         }
     }
@@ -85,13 +89,14 @@ private fun CurrencyPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("选择 / 管理币种")
+                Text("选择 / 管理币种", style = MaterialTheme.typography.titleLarge)
                 TextButton(
                     onClick = {
                         editingCurrency = null
@@ -103,16 +108,16 @@ private fun CurrencyPickerDialog(
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "快捷栏自动保留最常用的 3 种币种",
-                    fontSize = 11.sp,
-                    color = Color.Gray
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (errorMsg != null) {
                     Text(
                         text = errorMsg ?: "",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
                 }
@@ -120,7 +125,7 @@ private fun CurrencyPickerDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 320.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     items(currencies, key = { it.code }) { currency ->
                         val isSelected = currency.code == selectedCode
@@ -128,9 +133,17 @@ private fun CurrencyPickerDialog(
                             color = if (isSelected) {
                                 MaterialTheme.colorScheme.primaryContainer
                             } else {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                MaterialTheme.colorScheme.surface
                             },
-                            shape = MaterialTheme.shapes.medium,
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant
+                                }
+                            ),
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { onSelect(currency.code) }
@@ -141,11 +154,18 @@ private fun CurrencyPickerDialog(
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                CurrencyBadge(code = currency.code)
+                                Spacer(modifier = Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "${currency.code} · ${currency.name} (${currency.symbol})",
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        fontSize = 14.sp
+                                        text = "${currency.name} (${currency.symbol})",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        }
                                     )
                                     val meta = buildString {
                                         if (currency.code == BASE_CURRENCY_CODE) {
@@ -155,7 +175,11 @@ private fun CurrencyPickerDialog(
                                             if (currency.isCustom) append(" · 自定义")
                                         }
                                     }
-                                    Text(text = meta, fontSize = 11.sp, color = Color.Gray)
+                                    Text(
+                                        text = meta,
+                                        style = LedgerMoneyStyles.rowSecondary,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                                 if (currency.isCustom && currency.code != BASE_CURRENCY_CODE) {
                                     TextButton(
@@ -165,7 +189,7 @@ private fun CurrencyPickerDialog(
                                         },
                                         contentPadding = PaddingValues(horizontal = 6.dp)
                                     ) {
-                                        Text("改", fontSize = 12.sp)
+                                        Text("改", style = MaterialTheme.typography.labelMedium)
                                     }
                                     TextButton(
                                         onClick = {
@@ -178,7 +202,11 @@ private fun CurrencyPickerDialog(
                                         },
                                         contentPadding = PaddingValues(horizontal = 6.dp)
                                     ) {
-                                        Text("删", fontSize = 12.sp, color = Color(0xFFD32F2F))
+                                        Text(
+                                            text = "删",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = LedgerTheme.colors.expense
+                                        )
                                     }
                                 }
                             }
@@ -232,9 +260,10 @@ private fun CustomCurrencyFormDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(if (isEditing) "编辑自定义币种" else "新增自定义币种") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = codeText,
                     onValueChange = { input ->
@@ -245,6 +274,7 @@ private fun CustomCurrencyFormDialog(
                     },
                     enabled = !isEditing,
                     label = { Text("币种代码（如 MOP / TWD）") },
+                    shape = RoundedCornerShape(12.dp),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -255,6 +285,7 @@ private fun CustomCurrencyFormDialog(
                         validationError = null
                     },
                     label = { Text("币种名称（如 澳门元）") },
+                    shape = RoundedCornerShape(12.dp),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -265,6 +296,7 @@ private fun CustomCurrencyFormDialog(
                         validationError = null
                     },
                     label = { Text("货币符号（如 MOP$）") },
+                    shape = RoundedCornerShape(12.dp),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -277,6 +309,8 @@ private fun CustomCurrencyFormDialog(
                         }
                     },
                     label = { Text("默认汇率（1 单位 = ? CNY）") },
+                    textStyle = LedgerMoneyStyles.rowPrimary,
+                    shape = RoundedCornerShape(12.dp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -285,7 +319,7 @@ private fun CustomCurrencyFormDialog(
                     Text(
                         text = validationError ?: "",
                         color = MaterialTheme.colorScheme.error,
-                        fontSize = 12.sp
+                        style = MaterialTheme.typography.bodySmall
                     )
                 }
             }
@@ -362,13 +396,13 @@ fun CategorySelectorSection(
             FilterChip(
                 selected = selectedCategory == category.name,
                 onClick = { onSelectCategory(category.name) },
-                label = { Text(category.name) }
+                label = { Text(category.name, fontSize = 15.sp, fontWeight = FontWeight.Medium) }
             )
         }
         item(key = "manage_categories") {
             AssistChip(
                 onClick = { showManager = true },
-                label = { Text("+ 管理分类") }
+                label = { Text("+ 管理分类", fontSize = 14.sp) }
             )
         }
     }
@@ -428,7 +462,8 @@ private fun CategoryManagerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("自定义分类管理") },
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text("自定义分类管理", style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -462,6 +497,7 @@ private fun CategoryManagerDialog(
                             errorMsg = null
                         },
                         label = { Text("新增分类名") },
+                        shape = RoundedCornerShape(12.dp),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -484,7 +520,7 @@ private fun CategoryManagerDialog(
                 if (errorMsg != null) {
                     Text(
                         text = errorMsg ?: "",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
                 }
@@ -497,8 +533,9 @@ private fun CategoryManagerDialog(
                 ) {
                     items(visibleCategories, key = { it.id }) { category ->
                         Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -510,7 +547,7 @@ private fun CategoryManagerDialog(
                                 Text(
                                     text = category.name,
                                     modifier = Modifier.weight(1f),
-                                    fontSize = 14.sp
+                                    style = MaterialTheme.typography.titleSmall
                                 )
                                 TextButton(
                                     onClick = {
@@ -519,7 +556,7 @@ private fun CategoryManagerDialog(
                                     },
                                     contentPadding = PaddingValues(horizontal = 6.dp)
                                 ) {
-                                    Text("重命名", fontSize = 12.sp)
+                                    Text("重命名", style = MaterialTheme.typography.labelMedium)
                                 }
                                 TextButton(
                                     onClick = {
@@ -532,8 +569,12 @@ private fun CategoryManagerDialog(
                                 ) {
                                     Text(
                                         text = "删除",
-                                        fontSize = 12.sp,
-                                        color = if (visibleCategories.size > 1) Color(0xFFD32F2F) else Color.Gray
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (visibleCategories.size > 1) {
+                                            LedgerTheme.colors.expense
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
                                     )
                                 }
                             }
@@ -553,12 +594,14 @@ private fun CategoryManagerDialog(
     if (target != null) {
         AlertDialog(
             onDismissRequest = { renamingTarget = null },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text("重命名分类") },
             text = {
                 OutlinedTextField(
                     value = renameText,
                     onValueChange = { renameText = it },
                     label = { Text("新分类名") },
+                    shape = RoundedCornerShape(12.dp),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

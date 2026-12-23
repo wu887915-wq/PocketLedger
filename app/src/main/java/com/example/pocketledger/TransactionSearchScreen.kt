@@ -1,17 +1,21 @@
 package com.example.pocketledger
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.example.pocketledger.ui.components.LedgerCard
+import com.example.pocketledger.ui.theme.LedgerMoneyStyles
+import com.example.pocketledger.ui.theme.LedgerTheme
+import com.example.pocketledger.ui.theme.tabularNumbers
 
 @Composable
 fun TransactionSearchScreen(
@@ -23,6 +27,7 @@ fun TransactionSearchScreen(
     onDeleteTransaction: (Transaction) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val ledgerColors = LedgerTheme.colors
     var query by remember { mutableStateOf("") }
     var typeFilter by remember { mutableStateOf(SearchTypeFilter.ALL) }
 
@@ -48,13 +53,14 @@ fun TransactionSearchScreen(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
             label = { Text("搜索分类或备注") },
             placeholder = { Text("例如：餐饮、通勤、机票") },
+            shape = RoundedCornerShape(14.dp),
             singleLine = true,
             trailingIcon = {
                 if (query.isNotEmpty()) {
@@ -62,7 +68,7 @@ fun TransactionSearchScreen(
                         onClick = { query = "" },
                         contentPadding = PaddingValues(horizontal = 6.dp)
                     ) {
-                        Text("✕", color = Color.Gray)
+                        Text("✕", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             },
@@ -87,7 +93,7 @@ fun TransactionSearchScreen(
                 items(quickCategoryNames, key = { it }) { categoryName ->
                     AssistChip(
                         onClick = { query = categoryName },
-                        label = { Text(categoryName, fontSize = 12.sp) }
+                        label = { Text(categoryName, style = MaterialTheme.typography.labelMedium) }
                     )
                 }
             }
@@ -102,33 +108,41 @@ fun TransactionSearchScreen(
             ) {
                 Text(
                     text = "输入分类或备注关键词开始搜索\n也可以点上方分类标签快速查找",
-                    color = Color.Gray,
-                    fontSize = 13.sp
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center
                 )
             }
         } else {
             Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = "找到 ${searchResult.matches.size} 笔",
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp
+                        style = MaterialTheme.typography.labelLarge.tabularNumbers()
                     )
-                    Text(
-                        text = "支出 ${formatMoney(searchResult.totalExpenseCents, "¥")} · 收入 ${formatMoney(searchResult.totalIncomeCents, "¥")}",
-                        fontSize = 12.sp,
-                        color = Color.Gray
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            text = "支 ${formatMoney(searchResult.totalExpenseCents, "¥")}",
+                            style = LedgerMoneyStyles.caption,
+                            color = ledgerColors.expense
+                        )
+                        Text(
+                            text = "收 ${formatMoney(searchResult.totalIncomeCents, "¥")}",
+                            style = LedgerMoneyStyles.caption,
+                            color = ledgerColors.income
+                        )
+                    }
                 }
             }
 
@@ -141,24 +155,33 @@ fun TransactionSearchScreen(
                 ) {
                     Text(
                         text = "未找到与「${query.trim().ifEmpty { typeFilter.label }}」相关的收支记录",
-                        color = Color.Gray,
-                        fontSize = 13.sp
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium
                     )
                 }
             } else {
                 LazyColumn(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(bottom = 24.dp)
                 ) {
-                    items(searchResult.matches, key = { it.id }) { item ->
-                        TransactionRow(
-                            transaction = item,
-                            latestRates = latestRates,
-                            currencyMap = currencyMap,
-                            onEdit = { onEditTransaction(item) },
-                            onDelete = { onDeleteTransaction(item) }
-                        )
+                    item(key = "search_results_card") {
+                        LedgerCard {
+                            searchResult.matches.forEachIndexed { idx, item ->
+                                TransactionRowContent(
+                                    transaction = item,
+                                    latestRates = latestRates,
+                                    currencyMap = currencyMap,
+                                    onEdit = { onEditTransaction(item) },
+                                    onDelete = { onDeleteTransaction(item) }
+                                )
+                                if (idx < searchResult.matches.lastIndex) {
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant,
+                                        modifier = Modifier.padding(horizontal = 16.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

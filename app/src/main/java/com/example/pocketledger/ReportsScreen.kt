@@ -2,6 +2,7 @@ package com.example.pocketledger
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -11,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,11 +29,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.pocketledger.ui.components.LedgerCard
+import com.example.pocketledger.ui.theme.LedgerMoneyStyles
+import com.example.pocketledger.ui.theme.LedgerTheme
+import com.example.pocketledger.ui.theme.tabularNumbers
 import kotlinx.coroutines.launch
 import java.util.Locale
-
-private val ExpenseLineColor = Color(0xFFD32F2F)
-private val IncomeLineColor = Color(0xFF2E7D32)
 
 @Composable
 fun ReportsScreen(
@@ -70,8 +73,8 @@ fun ReportsScreen(
             }
             Text(
                 text = "左右滑动切换",
-                fontSize = 11.sp,
-                color = Color.Gray
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
@@ -193,8 +196,8 @@ fun YearlyStatsScreen(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(top = 6.dp, bottom = 28.dp)
     ) {
         item(key = "year_selector") {
             YearSelectorBar(
@@ -214,7 +217,7 @@ fun YearlyStatsScreen(
         }
 
         item(key = "yearly_export") {
-            Button(
+            OutlinedButton(
                 onClick = {
                     if (report.transactions.isEmpty()) {
                         scope.launch {
@@ -229,14 +232,17 @@ fun YearlyStatsScreen(
                     }
                 },
                 enabled = !isExporting,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
                     text = if (isExporting) {
                         "正在导出年度 CSV..."
                     } else {
-                        "一键导出 ${report.year.fileKey()} 年度报表 (CSV)"
-                    }
+                        "导出 ${report.year.fileKey()} 年度报表 (CSV)"
+                    },
+                    style = MaterialTheme.typography.labelLarge
                 )
             }
         }
@@ -263,19 +269,18 @@ fun YearlyStatsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp),
+                    .padding(top = 4.dp, start = 4.dp, end = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "当年明细 (${report.transactions.size})",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    style = MaterialTheme.typography.titleMedium.tabularNumbers()
                 )
                 Text(
                     text = "点击条目可修改",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.Gray
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -285,24 +290,35 @@ fun YearlyStatsScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 28.dp),
+                        .padding(vertical = 32.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "${report.year.displayLabel()}暂无账单记录",
-                        color = Color.Gray
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
         } else {
-            items(report.transactions, key = { it.id }) { item ->
-                TransactionRow(
-                    transaction = item,
-                    latestRates = latestRates,
-                    currencyMap = currencyMap,
-                    onEdit = { onEditTransaction(item) },
-                    onDelete = { onDeleteTransaction(item) }
-                )
+            item(key = "yearly_transactions_card") {
+                LedgerCard {
+                    report.transactions.forEachIndexed { idx, item ->
+                        TransactionRowContent(
+                            transaction = item,
+                            latestRates = latestRates,
+                            currencyMap = currencyMap,
+                            onEdit = { onEditTransaction(item) },
+                            onDelete = { onDeleteTransaction(item) }
+                        )
+                        if (idx < report.transactions.lastIndex) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -323,32 +339,35 @@ private fun YearSelectorBar(
     ) {
         OutlinedButton(
             onClick = onPrevious,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shape = RoundedCornerShape(10.dp),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
         ) {
-            Text("< 上年", fontSize = 13.sp)
+            Text("< 上年", style = MaterialTheme.typography.labelMedium)
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = selectedYear.displayLabel(),
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold
+                style = MaterialTheme.typography.titleMedium.tabularNumbers()
             )
             if (!isCurrentYear) {
                 TextButton(
                     onClick = onResetCurrent,
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                 ) {
-                    Text("今年", fontSize = 12.sp)
+                    Text("今年", style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
 
         OutlinedButton(
             onClick = onNext,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shape = RoundedCornerShape(10.dp),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
         ) {
-            Text("下年 >", fontSize = 13.sp)
+            Text("下年 >", style = MaterialTheme.typography.labelMedium)
         }
     }
 }
@@ -358,13 +377,9 @@ private fun YearlySummaryCard(
     report: YearlyReport,
     rateSyncStatus: String
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer
-        )
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+    val ledgerColors = LedgerTheme.colors
+    LedgerCard {
+        Column(modifier = Modifier.padding(20.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -372,40 +387,69 @@ private fun YearlySummaryCard(
             ) {
                 Text(
                     text = "${report.year.displayLabel()} 折合结余 (CNY)",
-                    style = MaterialTheme.typography.labelMedium
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
                     text = "共 ${report.transactions.size} 笔",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                    style = LedgerMoneyStyles.caption,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = formatMoney(report.balanceCents, "¥"),
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold
+                style = LedgerMoneyStyles.hero,
+                color = MaterialTheme.colorScheme.onSurface
             )
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(modifier = Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("当年支出：${formatMoney(report.totalExpenseCents, "¥")}")
-                Text("当年收入：${formatMoney(report.totalIncomeCents, "¥")}")
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "当年支出",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = formatMoney(report.totalExpenseCents, "¥"),
+                        style = LedgerMoneyStyles.metric,
+                        color = ledgerColors.expense
+                    )
+                }
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "当年收入",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = formatMoney(report.totalIncomeCents, "¥"),
+                        style = LedgerMoneyStyles.metric,
+                        color = ledgerColors.income
+                    )
+                }
             }
             if (report.estimatedCount > 0) {
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = "含 ${report.estimatedCount} 笔未来预估账单，按当前实时汇率折算",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.primary
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ledgerColors.estimated
                 )
             }
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = rateSyncStatus,
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f)
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -417,17 +461,20 @@ private fun YearlyTrendLineChartCard(
     selectedMonth: Int,
     onSelectMonth: (Int) -> Unit
 ) {
+    val ledgerColors = LedgerTheme.colors
+    val expenseLineColor = ledgerColors.expense
+    val incomeLineColor = ledgerColors.income
     val maxCents = remember(trends) {
         trends.maxOfOrNull { maxOf(it.expenseCents, it.incomeCents) } ?: 0L
     }
     val gridColor = MaterialTheme.colorScheme.outlineVariant
-    val highlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+    val highlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
     val selectedPoint = trends.getOrNull(selectedMonth - 1) ?: MonthlyTrendPoint(selectedMonth, 0L, 0L)
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    LedgerCard {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -436,15 +483,14 @@ private fun YearlyTrendLineChartCard(
             ) {
                 Text(
                     text = "月度收支折线图",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    style = MaterialTheme.typography.titleMedium
                 )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    LegendDot(color = ExpenseLineColor, label = "支出")
-                    LegendDot(color = IncomeLineColor, label = "收入")
+                    LegendDot(color = expenseLineColor, label = "支出")
+                    LegendDot(color = incomeLineColor, label = "收入")
                 }
             }
 
@@ -455,15 +501,18 @@ private fun YearlyTrendLineChartCard(
                         .height(120.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("当年暂无收支趋势数据", color = Color.Gray, fontSize = 13.sp)
+                    Text(
+                        text = "当年暂无收支趋势数据",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                 }
             } else {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(170.dp)
+                        .height(172.dp)
                 ) {
-                    // 左侧 Y 轴刻度
                     Column(
                         modifier = Modifier
                             .width(56.dp)
@@ -472,12 +521,23 @@ private fun YearlyTrendLineChartCard(
                         verticalArrangement = Arrangement.SpaceBetween,
                         horizontalAlignment = Alignment.End
                     ) {
-                        Text(formatCompactCny(maxCents), fontSize = 10.sp, color = Color.Gray)
-                        Text(formatCompactCny(maxCents / 2L), fontSize = 10.sp, color = Color.Gray)
-                        Text("¥0", fontSize = 10.sp, color = Color.Gray)
+                        Text(
+                            text = formatCompactCny(maxCents),
+                            style = LedgerMoneyStyles.rowSecondary.copy(fontSize = 10.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = formatCompactCny(maxCents / 2L),
+                            style = LedgerMoneyStyles.rowSecondary.copy(fontSize = 10.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "¥0",
+                            style = LedgerMoneyStyles.rowSecondary.copy(fontSize = 10.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
 
-                    // 折线画布
                     Canvas(
                         modifier = Modifier
                             .weight(1f)
@@ -488,7 +548,6 @@ private fun YearlyTrendLineChartCard(
                         val plotW = (size.width - padH * 2).coerceAtLeast(1f)
                         val plotH = (size.height - padV * 2).coerceAtLeast(1f)
 
-                        // 3 条水平参考网格线
                         listOf(0f, 0.5f, 1f).forEach { frac ->
                             val y = padV + plotH * frac
                             drawLine(
@@ -507,14 +566,13 @@ private fun YearlyTrendLineChartCard(
                             return padV + plotH * (1f - ratio)
                         }
 
-                        // 高亮选中月份竖线
                         val selectedIdx = (selectedMonth - 1).coerceIn(0, 11)
                         val selX = xForMonth(selectedIdx)
                         drawLine(
                             color = highlightColor,
                             start = Offset(selX, padV),
                             end = Offset(selX, padV + plotH),
-                            strokeWidth = 6.dp.toPx()
+                            strokeWidth = 8.dp.toPx()
                         )
 
                         val expensePath = Path()
@@ -533,23 +591,23 @@ private fun YearlyTrendLineChartCard(
                         }
 
                         val lineStroke = Stroke(
-                            width = 2.5.dp.toPx(),
+                            width = 2.dp.toPx(),
                             cap = StrokeCap.Round,
                             join = StrokeJoin.Round
                         )
-                        drawPath(path = expensePath, color = ExpenseLineColor, style = lineStroke)
-                        drawPath(path = incomePath, color = IncomeLineColor, style = lineStroke)
+                        drawPath(path = expensePath, color = expenseLineColor, style = lineStroke)
+                        drawPath(path = incomePath, color = incomeLineColor, style = lineStroke)
 
                         trends.forEachIndexed { idx, point ->
                             val x = xForMonth(idx)
-                            val dotRadius = if (idx == selectedIdx) 4.5.dp.toPx() else 2.8.dp.toPx()
+                            val dotRadius = if (idx == selectedIdx) 4.dp.toPx() else 2.5.dp.toPx()
                             drawCircle(
-                                color = ExpenseLineColor,
+                                color = expenseLineColor,
                                 radius = dotRadius,
                                 center = Offset(x, yForCents(point.expenseCents))
                             )
                             drawCircle(
-                                color = IncomeLineColor,
+                                color = incomeLineColor,
                                 radius = dotRadius,
                                 center = Offset(x, yForCents(point.incomeCents))
                             )
@@ -557,7 +615,6 @@ private fun YearlyTrendLineChartCard(
                     }
                 }
 
-                // X 轴 1~12 月标签
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -566,33 +623,34 @@ private fun YearlyTrendLineChartCard(
                     for (m in 1..12) {
                         Text(
                             text = "$m",
-                            fontSize = 10.sp,
+                            style = LedgerMoneyStyles.rowSecondary.copy(
+                                fontSize = 10.sp,
+                                fontWeight = if (m == selectedMonth) FontWeight.Bold else FontWeight.Normal
+                            ),
                             color = if (m == selectedMonth) {
                                 MaterialTheme.colorScheme.primary
                             } else {
-                                Color.Gray
+                                MaterialTheme.colorScheme.onSurfaceVariant
                             },
-                            fontWeight = if (m == selectedMonth) FontWeight.Bold else FontWeight.Normal,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.weight(1f)
                         )
                     }
                 }
 
-                // 点选月份查看精确收支对比
                 Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.background,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = "${selectedPoint.month}月对比 · 结余 ${formatMoney(selectedPoint.balanceCents, "¥")}",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
+                            style = MaterialTheme.typography.labelLarge.tabularNumbers()
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -600,13 +658,13 @@ private fun YearlyTrendLineChartCard(
                         ) {
                             Text(
                                 text = "支出：${formatMoney(selectedPoint.expenseCents, "¥")}",
-                                fontSize = 12.sp,
-                                color = ExpenseLineColor
+                                style = LedgerMoneyStyles.caption,
+                                color = expenseLineColor
                             )
                             Text(
                                 text = "收入：${formatMoney(selectedPoint.incomeCents, "¥")}",
-                                fontSize = 12.sp,
-                                color = IncomeLineColor
+                                style = LedgerMoneyStyles.caption,
+                                color = incomeLineColor
                             )
                         }
                     }
@@ -617,7 +675,7 @@ private fun YearlyTrendLineChartCard(
                         FilterChip(
                             selected = selectedMonth == m,
                             onClick = { onSelectMonth(m) },
-                            label = { Text("${m}月", fontSize = 12.sp) }
+                            label = { Text("${m}月", style = MaterialTheme.typography.labelMedium) }
                         )
                     }
                 }
@@ -635,8 +693,12 @@ private fun LegendDot(color: Color, label: String) {
                 .clip(CircleShape)
                 .background(color)
         )
-        Spacer(modifier = Modifier.width(4.dp))
-        Text(text = label, fontSize = 12.sp, color = Color.Gray)
+        Spacer(modifier = Modifier.width(5.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

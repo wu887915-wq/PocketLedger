@@ -1,40 +1,74 @@
 package com.example.pocketledger
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.pocketledger.ui.components.CategoryAvatar
+import com.example.pocketledger.ui.components.CurrencyBadge
+import com.example.pocketledger.ui.components.DateSectionHeader
+import com.example.pocketledger.ui.components.LedgerCard
+import com.example.pocketledger.ui.components.RateStatusBadge
+import com.example.pocketledger.ui.components.categoryAccentColor
+import com.example.pocketledger.ui.theme.LedgerMoneyStyles
+import com.example.pocketledger.ui.theme.LedgerTheme
 import com.example.pocketledger.ui.theme.PocketLedgerTheme
+import com.example.pocketledger.ui.theme.tabularNumbers
+import com.example.pocketledger.widget.WidgetUpdater
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+    private val pendingQuickAddRequest = mutableStateOf<QuickAddRequest?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleDeepLinkIntent(intent)
+
         setContent {
             PocketLedgerTheme {
-                LedgerHomeScreen()
+                LedgerHomeScreen(
+                    quickAddRequest = pendingQuickAddRequest.value,
+                    onConsumeQuickAddRequest = { pendingQuickAddRequest.value = null }
+                )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleDeepLinkIntent(intent)
+    }
+
+    private fun handleDeepLinkIntent(intent: Intent?) {
+        val parsed = QuickAddDeepLink.parseUriString(intent?.dataString)
+        if (parsed != null) {
+            pendingQuickAddRequest.value = parsed
         }
     }
 }
@@ -47,7 +81,10 @@ private enum class LedgerTab(val label: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LedgerHomeScreen() {
+fun LedgerHomeScreen(
+    quickAddRequest: QuickAddRequest? = null,
+    onConsumeQuickAddRequest: () -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val db = remember { LedgerDatabase.getInstance(context) }
@@ -123,12 +160,13 @@ fun LedgerHomeScreen() {
                         )
                     )
                 }
+                WidgetUpdater.refreshAll(context)
             } else {
                 val lastDate = RateCache.loadSyncDate(context)
                 rateSyncStatus = if (lastDate != null) {
-                    "离线模式：使用上次缓存汇率 ($lastDate)"
+                    "离线模式 · 缓存汇率 ($lastDate)"
                 } else {
-                    "汇率同步失败，当前使用内置默认汇率"
+                    "离线模式 · 内置参考汇率"
                 }
             }
             isSyncingRates = false
@@ -180,6 +218,7 @@ fun LedgerHomeScreen() {
             categoryDao.findByTypeAndName(category.type, trimmed) != null -> "分类「$trimmed」已存在"
             else -> {
                 categoryDao.renameCategory(category, trimmed)
+                WidgetUpdater.refreshAll(context)
                 null
             }
         }
@@ -196,21 +235,42 @@ fun LedgerHomeScreen() {
     }
 
     var showNewTransactionDialog by remember { mutableStateOf(false) }
+    var deepLinkPrefillTemplate by remember { mutableStateOf<TransactionTemplateEntity?>(null) }
     var editingTransaction by remember { mutableStateOf<Transaction?>(null) }
     var selectedTab by remember { mutableStateOf(LedgerTab.LEDGER) }
     val snackbarHostState = remember { SnackbarHostState() }
 
-    val totalExpenseCents = transactions
-        .filter { it.type == TransactionType.EXPENSE }
-        .sumOf { it.effectiveBaseAmountInCents(latestRates) }
-    val totalIncomeCents = transactions
-        .filter { it.type == TransactionType.INCOME }
-        .sumOf { it.effectiveBaseAmountInCents(latestRates) }
+    // 处理桌面小组件 DeepLink 跳转与模板自动预填
+    LaunchedEffect(quickAddRequest) {
+        val request = quickAddRequest ?: return@LaunchedEffect
+        val prefill = request.templateId?.let { templateDao.getById(it) }
+        selectedTab = LedgerTab.LEDGER
+        editingTransaction = null
+        deepLinkPrefillTemplate = prefill
+        showNewTransactionDialog = true
+        onConsumeQuickAddRequest()
+    }
+
+    val currentYearMonth = remember { YearMonthKey.current() }
+    val (monthStart, monthEnd) = remember(currentYearMonth) { currentYearMonth.toMillisRange() }
+    val currentMonthReport = remember(transactions, latestRates, monthStart, monthEnd) {
+        val monthlyTxs = transactions.filter { it.timestamp in monthStart until monthEnd }
+        MonthlyStatsCalculator.calculate(currentYearMonth, monthlyTxs, latestRates)
+    }
+    val dayGroups = remember(transactions, latestRates) {
+        LedgerListGrouping.groupByDay(transactions, latestRates)
+    }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    scrolledContainerColor = MaterialTheme.colorScheme.background
+                ),
                 title = {
                     Text(
                         text = when (selectedTab) {
@@ -218,7 +278,7 @@ fun LedgerHomeScreen() {
                             LedgerTab.REPORTS -> "报表&统计"
                             LedgerTab.SEARCH -> "流水搜索"
                         },
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.titleLarge
                     )
                 },
                 actions = {
@@ -226,31 +286,40 @@ fun LedgerHomeScreen() {
                         onClick = { syncRatesAndSettle() },
                         enabled = !isSyncingRates
                     ) {
-                        Text(if (isSyncingRates) "同步中..." else "刷新汇率")
+                        Text(
+                            text = if (isSyncingRates) "同步中..." else "刷新汇率",
+                            style = MaterialTheme.typography.labelLarge
+                        )
                     }
                 }
             )
         },
         bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = selectedTab == LedgerTab.LEDGER,
-                    onClick = { selectedTab = LedgerTab.LEDGER },
-                    icon = { LedgerTabIcon() },
-                    label = { Text(LedgerTab.LEDGER.label) }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == LedgerTab.REPORTS,
-                    onClick = { selectedTab = LedgerTab.REPORTS },
-                    icon = { StatsTabIcon() },
-                    label = { Text(LedgerTab.REPORTS.label) }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == LedgerTab.SEARCH,
-                    onClick = { selectedTab = LedgerTab.SEARCH },
-                    icon = { SearchTabIcon() },
-                    label = { Text(LedgerTab.SEARCH.label) }
-                )
+            Column {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp
+                ) {
+                    NavigationBarItem(
+                        selected = selectedTab == LedgerTab.LEDGER,
+                        onClick = { selectedTab = LedgerTab.LEDGER },
+                        icon = { LedgerTabIcon() },
+                        label = { Text(LedgerTab.LEDGER.label) }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == LedgerTab.REPORTS,
+                        onClick = { selectedTab = LedgerTab.REPORTS },
+                        icon = { StatsTabIcon() },
+                        label = { Text(LedgerTab.REPORTS.label) }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == LedgerTab.SEARCH,
+                        onClick = { selectedTab = LedgerTab.SEARCH },
+                        icon = { SearchTabIcon() },
+                        label = { Text(LedgerTab.SEARCH.label) }
+                    )
+                }
             }
         },
         floatingActionButton = {
@@ -258,71 +327,87 @@ fun LedgerHomeScreen() {
                 FloatingActionButton(
                     onClick = {
                         editingTransaction = null
+                        deepLinkPrefillTemplate = null
                         showNewTransactionDialog = true
-                    }
+                    },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    elevation = FloatingActionButtonDefaults.elevation(
+                        defaultElevation = 0.dp,
+                        pressedElevation = 0.dp,
+                        focusedElevation = 0.dp,
+                        hoveredElevation = 0.dp
+                    )
                 ) {
-                    Text("+", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text("+", fontSize = 24.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
     ) { innerPadding ->
         when (selectedTab) {
             LedgerTab.LEDGER -> {
-                Column(
+                LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
-                        .padding(horizontal = 16.dp)
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 88.dp)
                 ) {
-                    SummaryCard(
-                        totalExpenseCents = totalExpenseCents,
-                        totalIncomeCents = totalIncomeCents,
-                        rateSyncStatus = rateSyncStatus
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "近期明细",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "点击条目可修改",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.Gray
+                    item(key = "home_monthly_overview") {
+                        HomeMonthlyOverviewCard(
+                            report = currentMonthReport,
+                            rateSyncStatus = rateSyncStatus,
+                            onQuickAdd = {
+                                editingTransaction = null
+                                deepLinkPrefillTemplate = null
+                                showNewTransactionDialog = true
+                            },
+                            onOpenSearch = { selectedTab = LedgerTab.SEARCH }
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    if (transactions.isEmpty()) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("还没有账单，点右下角 + 记第一笔", color = Color.Gray)
+                    if (dayGroups.isEmpty()) {
+                        item(key = "home_empty") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 48.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "还没有账单，点「快速记一笔」记录第一笔",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     } else {
-                        LazyColumn(
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            contentPadding = PaddingValues(bottom = 80.dp)
-                        ) {
-                            items(transactions, key = { it.id }) { item ->
-                                TransactionRow(
-                                    transaction = item,
-                                    latestRates = latestRates,
-                                    currencyMap = currencyMap,
-                                    onEdit = { editingTransaction = item },
-                                    onDelete = {
-                                        scope.launch { dao.delete(item) }
+                        items(dayGroups, key = { it.dayKey }) { group ->
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                DateSectionHeader(group = group)
+                                LedgerCard {
+                                    group.transactions.forEachIndexed { idx, item ->
+                                        TransactionRowContent(
+                                            transaction = item,
+                                            latestRates = latestRates,
+                                            currencyMap = currencyMap,
+                                            onEdit = { editingTransaction = item },
+                                            onDelete = {
+                                                scope.launch {
+                                                    dao.delete(item)
+                                                    WidgetUpdater.refreshAll(context)
+                                                }
+                                            }
+                                        )
+                                        if (idx < group.transactions.lastIndex) {
+                                            HorizontalDivider(
+                                                color = MaterialTheme.colorScheme.outlineVariant,
+                                                modifier = Modifier.padding(horizontal = 16.dp)
+                                            )
+                                        }
                                     }
-                                )
+                                }
                             }
                         }
                     }
@@ -338,7 +423,10 @@ fun LedgerHomeScreen() {
                     snackbarHostState = snackbarHostState,
                     onEditTransaction = { item -> editingTransaction = item },
                     onDeleteTransaction = { item ->
-                        scope.launch { dao.delete(item) }
+                        scope.launch {
+                            dao.delete(item)
+                            WidgetUpdater.refreshAll(context)
+                        }
                     },
                     modifier = Modifier.padding(innerPadding)
                 )
@@ -352,7 +440,10 @@ fun LedgerHomeScreen() {
                     currencyMap = currencyMap,
                     onEditTransaction = { item -> editingTransaction = item },
                     onDeleteTransaction = { item ->
-                        scope.launch { dao.delete(item) }
+                        scope.launch {
+                            dao.delete(item)
+                            WidgetUpdater.refreshAll(context)
+                        }
                     },
                     modifier = Modifier.padding(innerPadding)
                 )
@@ -366,13 +457,19 @@ fun LedgerHomeScreen() {
                 currencyMap = currencyMap,
                 categories = categories,
                 latestRates = latestRates,
-                onDismiss = { showNewTransactionDialog = false },
+                initialPrefillTemplate = deepLinkPrefillTemplate,
+                onDismiss = {
+                    showNewTransactionDialog = false
+                    deepLinkPrefillTemplate = null
+                },
                 onSaveTransaction = { savedTransaction ->
                     scope.launch {
                         dao.upsert(savedTransaction)
                         currencyDao.recordUsage(savedTransaction.currency, System.currentTimeMillis())
+                        WidgetUpdater.refreshAll(context)
                     }
                     showNewTransactionDialog = false
+                    deepLinkPrefillTemplate = null
                 },
                 onQuickRecordTemplate = { template ->
                     scope.launch {
@@ -385,16 +482,20 @@ fun LedgerHomeScreen() {
                         )
                         dao.upsert(tx)
                         currencyDao.recordUsage(tx.currency, now)
+                        WidgetUpdater.refreshAll(context)
                         showNewTransactionDialog = false
+                        deepLinkPrefillTemplate = null
                         snackbarHostState.showSnackbar("已按模板「${template.name}」记账")
                     }
                 },
                 onSaveTemplate = { template ->
                     templateDao.upsert(template)
                     currencyDao.recordUsage(template.currency, System.currentTimeMillis())
+                    WidgetUpdater.refreshAll(context)
                 },
                 onDeleteTemplate = { template ->
                     templateDao.delete(template)
+                    WidgetUpdater.refreshAll(context)
                 },
                 onSaveCurrency = saveCustomCurrency,
                 onDeleteCurrency = deleteCustomCurrency,
@@ -417,6 +518,7 @@ fun LedgerHomeScreen() {
                     scope.launch {
                         dao.upsert(savedTransaction)
                         currencyDao.recordUsage(savedTransaction.currency, System.currentTimeMillis())
+                        WidgetUpdater.refreshAll(context)
                     }
                     editingTransaction = null
                 },
@@ -431,10 +533,218 @@ fun LedgerHomeScreen() {
 }
 
 @Composable
+private fun HomeMonthlyOverviewCard(
+    report: MonthlyReport,
+    rateSyncStatus: String,
+    onQuickAdd: () -> Unit,
+    onOpenSearch: () -> Unit
+) {
+    val ledgerColors = LedgerTheme.colors
+    LedgerCard {
+        Column(modifier = Modifier.padding(20.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${report.yearMonth.displayLabel()} 支出总览 (CNY)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "${report.transactions.size} 笔",
+                    style = LedgerMoneyStyles.caption,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = formatMoney(report.totalExpenseCents, "¥"),
+                style = LedgerMoneyStyles.hero,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "当月收入",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = formatMoney(report.totalIncomeCents, "¥"),
+                        style = LedgerMoneyStyles.metric,
+                        color = ledgerColors.income
+                    )
+                }
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "当月结余",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = formatMoney(report.balanceCents, "¥"),
+                        style = LedgerMoneyStyles.metric,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = rateSyncStatus,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = onQuickAdd,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(vertical = 10.dp)
+                ) {
+                    Text("快速记一笔", style = MaterialTheme.typography.labelLarge)
+                }
+                OutlinedButton(
+                    onClick = onOpenSearch,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(vertical = 10.dp)
+                ) {
+                    Text("搜索流水", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TransactionRowContent(
+    transaction: Transaction,
+    latestRates: Map<String, Double>,
+    currencyMap: Map<String, CurrencyEntity>,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val ledgerColors = LedgerTheme.colors
+    val sign = if (transaction.type == TransactionType.EXPENSE) "-" else "+"
+    val amountColor = if (transaction.type == TransactionType.EXPENSE) {
+        ledgerColors.expense
+    } else {
+        ledgerColors.income
+    }
+    val effectiveRate = transaction.effectiveRate(latestRates)
+    val baseCents = transaction.effectiveBaseAmountInCents(latestRates)
+    val symbol = DefaultLedgerSeed.symbolFor(transaction.currency, currencyMap)
+    val avatarColor = categoryAccentColor(transaction.category, ledgerColors.chartPalette)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onEdit)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CategoryAvatar(category = transaction.category, color = avatarColor)
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = transaction.category,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            val subtitle = buildString {
+                if (transaction.note.isNotBlank()) {
+                    append(transaction.note)
+                    append(" · ")
+                }
+                append(formatTime(transaction.timestamp))
+            }
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall.tabularNumbers(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        Column(horizontalAlignment = Alignment.End) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                if (transaction.currency != BASE_CURRENCY_CODE) {
+                    CurrencyBadge(code = transaction.currency)
+                }
+                Text(
+                    text = "$sign${formatMoney(transaction.amountInCents, symbol)}",
+                    color = amountColor,
+                    style = LedgerMoneyStyles.rowPrimary
+                )
+            }
+            if (transaction.currency != BASE_CURRENCY_CODE) {
+                Spacer(modifier = Modifier.height(3.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    val isEstimated = transaction.rateStatus == RateStatus.ESTIMATED
+                    RateStatusBadge(
+                        label = if (isEstimated) "预估" else "已锁",
+                        isEstimated = isEstimated
+                    )
+                    Text(
+                        text = "≈ ${formatMoney(baseCents, "¥")} (${formatRate(effectiveRate)})",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = LedgerMoneyStyles.rowSecondary
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.width(2.dp))
+
+        TextButton(
+            onClick = onDelete,
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+            modifier = Modifier.defaultMinSize(minWidth = 30.dp)
+        ) {
+            Text(
+                text = "✕",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
 private fun LedgerTabIcon() {
     val color = LocalContentColor.current
     Canvas(modifier = Modifier.size(20.dp)) {
-        val stroke = 2.dp.toPx()
+        val stroke = 1.8.dp.toPx()
         val yPositions = listOf(size.height * 0.25f, size.height * 0.5f, size.height * 0.75f)
         yPositions.forEach { y ->
             drawLine(
@@ -452,7 +762,7 @@ private fun LedgerTabIcon() {
 private fun StatsTabIcon() {
     val color = LocalContentColor.current
     Canvas(modifier = Modifier.size(20.dp)) {
-        val stroke = 2.dp.toPx()
+        val stroke = 1.8.dp.toPx()
         val inset = stroke / 2f
         val diameter = size.minDimension - stroke
         drawArc(
@@ -480,7 +790,7 @@ private fun StatsTabIcon() {
 private fun SearchTabIcon() {
     val color = LocalContentColor.current
     Canvas(modifier = Modifier.size(20.dp)) {
-        val stroke = 2.dp.toPx()
+        val stroke = 1.8.dp.toPx()
         val radius = size.minDimension * 0.32f
         val center = Offset(size.width * 0.42f, size.height * 0.42f)
         drawCircle(
@@ -496,123 +806,6 @@ private fun SearchTabIcon() {
             strokeWidth = stroke,
             cap = StrokeCap.Round
         )
-    }
-}
-
-@Composable
-fun SummaryCard(
-    totalExpenseCents: Long,
-    totalIncomeCents: Long,
-    rateSyncStatus: String
-) {
-    val balanceCents = totalIncomeCents - totalExpenseCents
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer
-        )
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text("折合结余 (CNY)", style = MaterialTheme.typography.labelMedium)
-            Text(
-                text = formatMoney(balanceCents, "¥"),
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("总支出：${formatMoney(totalExpenseCents, "¥")}")
-                Text("总收入：${formatMoney(totalIncomeCents, "¥")}")
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = rateSyncStatus,
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f)
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun TransactionRow(
-    transaction: Transaction,
-    latestRates: Map<String, Double>,
-    currencyMap: Map<String, CurrencyEntity>,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit
-) {
-    val sign = if (transaction.type == TransactionType.EXPENSE) "-" else "+"
-    val amountColor = if (transaction.type == TransactionType.EXPENSE) {
-        Color(0xFFD32F2F)
-    } else {
-        Color(0xFF2E7D32)
-    }
-    val effectiveRate = transaction.effectiveRate(latestRates)
-    val baseCents = transaction.effectiveBaseAmountInCents(latestRates)
-    val symbol = DefaultLedgerSeed.symbolFor(transaction.currency, currencyMap)
-
-    Card(
-        onClick = onEdit,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = transaction.category,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 16.sp
-                )
-                val subtitle = buildString {
-                    if (transaction.note.isNotBlank()) {
-                        append(transaction.note)
-                        append(" · ")
-                    }
-                    append(formatTime(transaction.timestamp))
-                }
-                Text(text = subtitle, color = Color.Gray, fontSize = 12.sp)
-            }
-
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = "$sign${formatMoney(transaction.amountInCents, symbol)}",
-                    color = amountColor,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp
-                )
-                if (transaction.currency != BASE_CURRENCY_CODE) {
-                    val statusTag = if (transaction.rateStatus == RateStatus.ESTIMATED) "预估" else "已锁"
-                    Text(
-                        text = "≈ ${formatMoney(baseCents, "¥")} ($statusTag ${formatRate(effectiveRate)})",
-                        color = if (transaction.rateStatus == RateStatus.ESTIMATED) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            Color.Gray
-                        },
-                        fontSize = 11.sp
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(6.dp))
-
-            TextButton(
-                onClick = onDelete,
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                modifier = Modifier.defaultMinSize(minWidth = 32.dp)
-            ) {
-                Text("✕", color = Color.Gray)
-            }
-        }
     }
 }
 
