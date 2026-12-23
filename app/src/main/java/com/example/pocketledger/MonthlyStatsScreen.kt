@@ -333,11 +333,12 @@ private fun MonthlySummaryCard(
 }
 
 @Composable
-private fun CategoryBreakdownCard(
+internal fun CategoryBreakdownCard(
     selectedType: TransactionType,
     onSelectType: (TransactionType) -> Unit,
     totalCents: Long,
-    categories: List<CategoryStat>
+    categories: List<CategoryStat>,
+    periodPrefix: String = "当月"
 ) {
     val typeLabel = if (selectedType == TransactionType.EXPENSE) "支出" else "收入"
 
@@ -377,7 +378,7 @@ private fun CategoryBreakdownCard(
                         .padding(vertical = 20.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("当月暂无${typeLabel}记录", color = Color.Gray, fontSize = 13.sp)
+                    Text("${periodPrefix}暂无${typeLabel}记录", color = Color.Gray, fontSize = 13.sp)
                 }
             } else {
                 Box(
@@ -388,7 +389,7 @@ private fun CategoryBreakdownCard(
                 ) {
                     CategoryDonutChart(
                         categories = categories,
-                        centerLabel = "当月总$typeLabel",
+                        centerLabel = "${periodPrefix}总$typeLabel",
                         centerAmount = formatMoney(totalCents, "¥")
                     )
                 }

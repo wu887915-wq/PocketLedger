@@ -41,7 +41,8 @@ class MainActivity : ComponentActivity() {
 
 private enum class LedgerTab(val label: String) {
     LEDGER("账单明细"),
-    STATS("月度统计")
+    REPORTS("报表&统计"),
+    SEARCH("流水搜索")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -212,7 +213,11 @@ fun LedgerHomeScreen() {
             TopAppBar(
                 title = {
                     Text(
-                        text = if (selectedTab == LedgerTab.LEDGER) "PocketLedger" else "月度统计",
+                        text = when (selectedTab) {
+                            LedgerTab.LEDGER -> "PocketLedger"
+                            LedgerTab.REPORTS -> "报表&统计"
+                            LedgerTab.SEARCH -> "流水搜索"
+                        },
                         fontWeight = FontWeight.Bold
                     )
                 },
@@ -235,10 +240,16 @@ fun LedgerHomeScreen() {
                     label = { Text(LedgerTab.LEDGER.label) }
                 )
                 NavigationBarItem(
-                    selected = selectedTab == LedgerTab.STATS,
-                    onClick = { selectedTab = LedgerTab.STATS },
+                    selected = selectedTab == LedgerTab.REPORTS,
+                    onClick = { selectedTab = LedgerTab.REPORTS },
                     icon = { StatsTabIcon() },
-                    label = { Text(LedgerTab.STATS.label) }
+                    label = { Text(LedgerTab.REPORTS.label) }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == LedgerTab.SEARCH,
+                    onClick = { selectedTab = LedgerTab.SEARCH },
+                    icon = { SearchTabIcon() },
+                    label = { Text(LedgerTab.SEARCH.label) }
                 )
             }
         },
@@ -318,13 +329,27 @@ fun LedgerHomeScreen() {
                 }
             }
 
-            LedgerTab.STATS -> {
-                MonthlyStatsScreen(
+            LedgerTab.REPORTS -> {
+                ReportsScreen(
                     dao = dao,
                     latestRates = latestRates,
                     currencyMap = currencyMap,
                     rateSyncStatus = rateSyncStatus,
                     snackbarHostState = snackbarHostState,
+                    onEditTransaction = { item -> editingTransaction = item },
+                    onDeleteTransaction = { item ->
+                        scope.launch { dao.delete(item) }
+                    },
+                    modifier = Modifier.padding(innerPadding)
+                )
+            }
+
+            LedgerTab.SEARCH -> {
+                TransactionSearchScreen(
+                    transactions = transactions,
+                    categories = categories,
+                    latestRates = latestRates,
+                    currencyMap = currencyMap,
                     onEditTransaction = { item -> editingTransaction = item },
                     onDeleteTransaction = { item ->
                         scope.launch { dao.delete(item) }
@@ -447,6 +472,29 @@ private fun StatsTabIcon() {
             topLeft = Offset(inset, inset),
             size = Size(diameter, diameter),
             style = Stroke(width = stroke, cap = StrokeCap.Round)
+        )
+    }
+}
+
+@Composable
+private fun SearchTabIcon() {
+    val color = LocalContentColor.current
+    Canvas(modifier = Modifier.size(20.dp)) {
+        val stroke = 2.dp.toPx()
+        val radius = size.minDimension * 0.32f
+        val center = Offset(size.width * 0.42f, size.height * 0.42f)
+        drawCircle(
+            color = color,
+            radius = radius,
+            center = center,
+            style = Stroke(width = stroke)
+        )
+        drawLine(
+            color = color,
+            start = Offset(center.x + radius * 0.72f, center.y + radius * 0.72f),
+            end = Offset(size.width * 0.88f, size.height * 0.88f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
         )
     }
 }
