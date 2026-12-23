@@ -638,7 +638,7 @@ private fun TransactionFormBody(
             selectedCurrency = prefillTemplate.currency
             selectedCategory = prefillTemplate.category
             amountText = String.format(Locale.US, "%.2f", prefillTemplate.amountInCents / 100.0)
-            noteText = prefillTemplate.note
+            noteText = TemplateTransactionBuilder.resolveNote(prefillTemplate)
             val rate = if (prefillTemplate.currency == BASE_CURRENCY_CODE) {
                 1.0
             } else {

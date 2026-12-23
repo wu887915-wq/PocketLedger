@@ -72,10 +72,11 @@ class CustomConfigAndTemplateTest {
         assertEquals(0.945, txHkd.exchangeRateToBase, 1e-6)
         assertEquals(RateStatus.LOCKED, txHkd.rateStatus)
         assertEquals("交通", txHkd.category)
-        assertEquals("地铁往返", txHkd.note)
+        assertEquals("每日通勤 · 地铁往返", txHkd.note)
         assertEquals(now, txHkd.timestamp)
 
         // Custom currency not in latestRates falls back to CurrencyEntity.defaultRateToBase
+        // Blank template note falls back to template name so search can find it
         val mopSnack = TransactionTemplateEntity(
             id = 2L,
             name = "下午茶",
@@ -87,18 +88,21 @@ class CustomConfigAndTemplateTest {
         val txMop = TemplateTransactionBuilder.buildFromTemplate(mopSnack, latestRates, currencyMap, now)
         assertEquals(0.89, txMop.exchangeRateToBase, 1e-6)
         assertEquals(RateStatus.LOCKED, txMop.rateStatus)
+        assertEquals("下午茶", txMop.note)
 
-        // Base currency always uses 1.0
+        // Base currency always uses 1.0; note already containing template name does not duplicate
         val cnySalary = TransactionTemplateEntity(
             id = 3L,
             name = "补贴",
             type = TransactionType.INCOME,
             amountInCents = 50000L,
             currency = "CNY",
-            category = "其他"
+            category = "其他",
+            note = "交通补贴"
         )
         val txCny = TemplateTransactionBuilder.buildFromTemplate(cnySalary, latestRates, currencyMap, now)
         assertEquals(1.0, txCny.exchangeRateToBase, 1e-6)
         assertEquals(TransactionType.INCOME, txCny.type)
+        assertEquals("交通补贴", txCny.note)
     }
 }

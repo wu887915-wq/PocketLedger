@@ -96,6 +96,17 @@ object CurrencySelectorLogic {
 }
 
 object TemplateTransactionBuilder {
+    fun resolveNote(template: TransactionTemplateEntity): String {
+        val name = template.name.trim()
+        val note = template.note.trim()
+        return when {
+            note.isEmpty() -> name
+            name.isEmpty() -> note
+            note.contains(name, ignoreCase = true) -> note
+            else -> "$name · $note"
+        }
+    }
+
     fun buildFromTemplate(
         template: TransactionTemplateEntity,
         latestRates: Map<String, Double>,
@@ -118,7 +129,7 @@ object TemplateTransactionBuilder {
             exchangeRateToBase = resolvedRate,
             rateStatus = RateStatus.LOCKED,
             category = template.category,
-            note = template.note,
+            note = resolveNote(template),
             timestamp = nowMillis
         )
     }
