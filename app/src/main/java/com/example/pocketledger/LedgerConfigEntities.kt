@@ -91,9 +91,11 @@ object DefaultLedgerSeed {
     )
 
     const val FALLBACK_CATEGORY_EMOJI = "🏷️"
+    const val AUTO_BOOKKEEPING_CATEGORY = "自动记账"
+    const val AUTO_BOOKKEEPING_EMOJI = "🤖"
 
     private val defaultEmojiByName: Map<String, String> =
-        (expenseCategorySeeds + incomeCategorySeeds).toMap()
+        (expenseCategorySeeds + incomeCategorySeeds + listOf(AUTO_BOOKKEEPING_CATEGORY to AUTO_BOOKKEEPING_EMOJI)).toMap()
 
     fun defaultEmojiFor(categoryName: String): String {
         return defaultEmojiByName[categoryName] ?: FALLBACK_CATEGORY_EMOJI

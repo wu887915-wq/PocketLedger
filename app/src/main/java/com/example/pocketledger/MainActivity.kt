@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.pocketledger.auto.AutoBookkeepingDialog
 import com.example.pocketledger.ui.components.CategoryAvatar
 import com.example.pocketledger.ui.components.CurrencyBadge
 import com.example.pocketledger.ui.components.DateSectionHeader
@@ -244,7 +245,9 @@ fun LedgerHomeScreen(
     }
 
     var showNewTransactionDialog by remember { mutableStateOf(false) }
+    var showAutoBookkeepingDialog by remember { mutableStateOf(false) }
     var deepLinkPrefillTemplate by remember { mutableStateOf<TransactionTemplateEntity?>(null) }
+    var pendingSearchQuery by remember { mutableStateOf<String?>(null) }
     var editingTransaction by remember { mutableStateOf<Transaction?>(null) }
     var selectedTab by remember { mutableStateOf(LedgerTab.LEDGER) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -269,6 +272,9 @@ fun LedgerHomeScreen(
     val dayGroups = remember(transactions, latestRates) {
         LedgerListGrouping.groupByDay(transactions, latestRates)
     }
+    val pendingAutoCount = remember(transactions) {
+        transactions.count { it.category == DefaultLedgerSeed.AUTO_BOOKKEEPING_CATEGORY }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -291,6 +297,14 @@ fun LedgerHomeScreen(
                     )
                 },
                 actions = {
+                    TextButton(
+                        onClick = { showAutoBookkeepingDialog = true }
+                    ) {
+                        Text(
+                            text = "自动记账",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
                     TextButton(
                         onClick = { syncRatesAndSettle() },
                         enabled = !isSyncingRates
@@ -376,6 +390,41 @@ fun LedgerHomeScreen(
                         )
                     }
 
+                    if (pendingAutoCount > 0) {
+                        item(key = "pending_auto_banner") {
+                            LedgerCard(
+                                onClick = {
+                                    pendingSearchQuery = DefaultLedgerSeed.AUTO_BOOKKEEPING_CATEGORY
+                                    selectedTab = LedgerTab.SEARCH
+                                }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(text = DefaultLedgerSeed.AUTO_BOOKKEEPING_EMOJI, fontSize = 18.sp)
+                                        Text(
+                                            text = "有 $pendingAutoCount 笔自动记账待整理",
+                                            style = MaterialTheme.typography.titleSmall.tabularNumbers()
+                                        )
+                                    }
+                                    Text(
+                                        text = "核对分类 ›",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     if (dayGroups.isEmpty()) {
                         item(key = "home_empty") {
                             Box(
@@ -449,6 +498,8 @@ fun LedgerHomeScreen(
                     categories = categories,
                     latestRates = latestRates,
                     currencyMap = currencyMap,
+                    initialQuery = pendingSearchQuery,
+                    onConsumeInitialQuery = { pendingSearchQuery = null },
                     onEditTransaction = { item -> editingTransaction = item },
                     onDeleteTransaction = { item ->
                         scope.launch {
@@ -538,6 +589,15 @@ fun LedgerHomeScreen(
                 onAddCategory = addCategory,
                 onUpdateCategory = updateCategory,
                 onDeleteCategory = deleteCategory
+            )
+        }
+
+        if (showAutoBookkeepingDialog) {
+            AutoBookkeepingDialog(
+                onDismiss = { showAutoBookkeepingDialog = false },
+                onFeedback = { message ->
+                    scope.launch { snackbarHostState.showSnackbar(message) }
+                }
             )
         }
     }

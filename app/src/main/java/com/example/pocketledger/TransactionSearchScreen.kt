@@ -23,6 +23,8 @@ fun TransactionSearchScreen(
     categories: List<CategoryEntity>,
     latestRates: Map<String, Double>,
     currencyMap: Map<String, CurrencyEntity>,
+    initialQuery: String? = null,
+    onConsumeInitialQuery: () -> Unit = {},
     onEditTransaction: (Transaction) -> Unit,
     onDeleteTransaction: (Transaction) -> Unit,
     modifier: Modifier = Modifier
@@ -30,6 +32,14 @@ fun TransactionSearchScreen(
     val ledgerColors = LedgerTheme.colors
     var query by remember { mutableStateOf("") }
     var typeFilter by remember { mutableStateOf(SearchTypeFilter.ALL) }
+
+    LaunchedEffect(initialQuery) {
+        if (!initialQuery.isNullOrBlank()) {
+            query = initialQuery
+            typeFilter = SearchTypeFilter.ALL
+            onConsumeInitialQuery()
+        }
+    }
 
     val quickCategoryNames = remember(categories, typeFilter) {
         val filtered = when (typeFilter) {
