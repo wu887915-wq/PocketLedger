@@ -41,6 +41,9 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions ORDER BY timestamp DESC")
     fun observeAll(): Flow< List< Transaction > >
 
+    @Query("SELECT * FROM transactions WHERE timestamp >= :startMillis AND timestamp < :endMillis ORDER BY timestamp DESC")
+    fun observeByDateRange(startMillis: Long, endMillis: Long): Flow< List< Transaction > >
+
     @Query("SELECT * FROM transactions WHERE rateStatus = 'ESTIMATED'")
     suspend fun getEstimatedTransactions(): List< Transaction >
 

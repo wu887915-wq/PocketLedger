@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -15,7 +16,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -40,6 +45,11 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+}
+
+private enum class LedgerTab(val label: String) {
+    LEDGER("账单明细"),
+    STATS("月度统计")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -111,6 +121,8 @@ fun LedgerHomeScreen() {
 
     var showEditorDialog by remember { mutableStateOf(false) }
     var editingTransaction by remember { mutableStateOf< Transaction? >(null) }
+    var selectedTab by remember { mutableStateOf(LedgerTab.LEDGER) }
+    val snackbarHostState = remember { SnackbarHostState() }
 
     val totalExpenseCents = transactions
         .filter { it.type == TransactionType.EXPENSE }
@@ -120,9 +132,15 @@ fun LedgerHomeScreen() {
         .sumOf { it.effectiveBaseAmountInCents(latestRates) }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("PocketLedger", fontWeight = FontWeight.Bold) },
+                title = {
+                    Text(
+                        text = if (selectedTab == LedgerTab.LEDGER) "PocketLedger" else "月度统计",
+                        fontWeight = FontWeight.Bold
+                    )
+                },
                 actions = {
                     TextButton(
                         onClick = { syncRatesAndSettle() },
@@ -133,76 +151,115 @@ fun LedgerHomeScreen() {
                 }
             )
         },
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = selectedTab == LedgerTab.LEDGER,
+                    onClick = { selectedTab = LedgerTab.LEDGER },
+                    icon = { LedgerTabIcon() },
+                    label = { Text(LedgerTab.LEDGER.label) }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == LedgerTab.STATS,
+                    onClick = { selectedTab = LedgerTab.STATS },
+                    icon = { StatsTabIcon() },
+                    label = { Text(LedgerTab.STATS.label) }
+                )
+            }
+        },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    editingTransaction = null
-                    showEditorDialog = true
+            if (selectedTab == LedgerTab.LEDGER) {
+                FloatingActionButton(
+                    onClick = {
+                        editingTransaction = null
+                        showEditorDialog = true
+                    }
+                ) {
+                    Text("+", fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 }
-            ) {
-                Text("+", fontSize = 24.sp, fontWeight = FontWeight.Bold)
             }
         }
     ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 16.dp)
-        ) {
-            SummaryCard(
-                totalExpenseCents = totalExpenseCents,
-                totalIncomeCents = totalIncomeCents,
-                rateSyncStatus = rateSyncStatus
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "近期明细",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "点击条目可修改",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.Gray
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            if (transactions.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
+        when (selectedTab) {
+            LedgerTab.LEDGER -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .padding(horizontal = 16.dp)
                 ) {
-                    Text("还没有账单，点右下角 + 记第一笔", color = Color.Gray)
-                }
-            } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(bottom = 80.dp)
-                ) {
-                    items(transactions, key = { it.id }) { item ->
-                        TransactionRow(
-                            transaction = item,
-                            latestRates = latestRates,
-                            onEdit = {
-                                editingTransaction = item
-                                showEditorDialog = true
-                            },
-                            onDelete = {
-                                scope.launch { dao.delete(item) }
-                            }
+                    SummaryCard(
+                        totalExpenseCents = totalExpenseCents,
+                        totalIncomeCents = totalIncomeCents,
+                        rateSyncStatus = rateSyncStatus
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "近期明细",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "点击条目可修改",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.Gray
                         )
                     }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    if (transactions.isEmpty()) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("还没有账单，点右下角 + 记第一笔", color = Color.Gray)
+                        }
+                    } else {
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(bottom = 80.dp)
+                        ) {
+                            items(transactions, key = { it.id }) { item ->
+                                TransactionRow(
+                                    transaction = item,
+                                    latestRates = latestRates,
+                                    onEdit = {
+                                        editingTransaction = item
+                                        showEditorDialog = true
+                                    },
+                                    onDelete = {
+                                        scope.launch { dao.delete(item) }
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
+            }
+
+            LedgerTab.STATS -> {
+                MonthlyStatsScreen(
+                    dao = dao,
+                    latestRates = latestRates,
+                    rateSyncStatus = rateSyncStatus,
+                    snackbarHostState = snackbarHostState,
+                    onEditTransaction = { item ->
+                        editingTransaction = item
+                        showEditorDialog = true
+                    },
+                    onDeleteTransaction = { item ->
+                        scope.launch { dao.delete(item) }
+                    },
+                    modifier = Modifier.padding(innerPadding)
+                )
             }
         }
 
@@ -223,6 +280,52 @@ fun LedgerHomeScreen() {
                 }
             )
         }
+    }
+}
+
+@Composable
+private fun LedgerTabIcon() {
+    val color = LocalContentColor.current
+    Canvas(modifier = Modifier.size(20.dp)) {
+        val stroke = 2.dp.toPx()
+        val yPositions = listOf(size.height * 0.25f, size.height * 0.5f, size.height * 0.75f)
+        yPositions.forEach { y ->
+            drawLine(
+                color = color,
+                start = Offset(size.width * 0.15f, y),
+                end = Offset(size.width * 0.85f, y),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatsTabIcon() {
+    val color = LocalContentColor.current
+    Canvas(modifier = Modifier.size(20.dp)) {
+        val stroke = 2.dp.toPx()
+        val inset = stroke / 2f
+        val diameter = size.minDimension - stroke
+        drawArc(
+            color = color,
+            startAngle = -90f,
+            sweepAngle = 250f,
+            useCenter = false,
+            topLeft = Offset(inset, inset),
+            size = Size(diameter, diameter),
+            style = Stroke(width = stroke, cap = StrokeCap.Round)
+        )
+        drawArc(
+            color = color,
+            startAngle = 185f,
+            sweepAngle = 60f,
+            useCenter = false,
+            topLeft = Offset(inset, inset),
+            size = Size(diameter, diameter),
+            style = Stroke(width = stroke, cap = StrokeCap.Round)
+        )
     }
 }
 
