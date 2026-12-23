@@ -91,9 +91,10 @@ fun TransactionSearchScreen(
         if (quickCategoryNames.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(quickCategoryNames, key = { it }) { categoryName ->
+                    val emoji = DefaultLedgerSeed.emojiForName(categoryName, categories)
                     AssistChip(
                         onClick = { query = categoryName },
-                        label = { Text(categoryName, style = MaterialTheme.typography.labelMedium) }
+                        label = { Text("$emoji $categoryName", style = MaterialTheme.typography.labelMedium) }
                     )
                 }
             }
@@ -171,6 +172,7 @@ fun TransactionSearchScreen(
                                     transaction = item,
                                     latestRates = latestRates,
                                     currencyMap = currencyMap,
+                                    categories = categories,
                                     onEdit = { onEditTransaction(item) },
                                     onDelete = { onDeleteTransaction(item) }
                                 )

@@ -197,27 +197,36 @@ fun LedgerHomeScreen(
         }
     }
 
-    val addCategory: suspend (TransactionType, String) -> String? = { type, rawName ->
+    val addCategory: suspend (TransactionType, String, String) -> String? = { type, rawName, rawIcon ->
         val trimmed = rawName.trim()
+        val finalIcon = rawIcon.trim().ifEmpty { DefaultLedgerSeed.FALLBACK_CATEGORY_EMOJI }
         when {
             trimmed.isEmpty() -> "分类名称不能为空"
             categoryDao.findByTypeAndName(type, trimmed) != null -> "分类「$trimmed」已存在"
             else -> {
                 val nextOrder = (categories.filter { it.type == type }.maxOfOrNull { it.sortOrder } ?: 0) + 1
-                categoryDao.upsert(CategoryEntity(name = trimmed, type = type, sortOrder = nextOrder))
+                categoryDao.upsert(
+                    CategoryEntity(
+                        name = trimmed,
+                        type = type,
+                        sortOrder = nextOrder,
+                        icon = finalIcon
+                    )
+                )
                 null
             }
         }
     }
 
-    val renameCategory: suspend (CategoryEntity, String) -> String? = { category, rawNewName ->
+    val updateCategory: suspend (CategoryEntity, String, String) -> String? = { category, rawNewName, rawNewIcon ->
         val trimmed = rawNewName.trim()
+        val finalIcon = rawNewIcon.trim().ifEmpty { DefaultLedgerSeed.FALLBACK_CATEGORY_EMOJI }
         when {
             trimmed.isEmpty() -> "分类名称不能为空"
-            trimmed == category.name -> null
-            categoryDao.findByTypeAndName(category.type, trimmed) != null -> "分类「$trimmed」已存在"
+            trimmed != category.name && categoryDao.findByTypeAndName(category.type, trimmed) != null ->
+                "分类「$trimmed」已存在"
             else -> {
-                categoryDao.renameCategory(category, trimmed)
+                categoryDao.updateCategory(category, trimmed, finalIcon)
                 WidgetUpdater.refreshAll(context)
                 null
             }
@@ -392,6 +401,7 @@ fun LedgerHomeScreen(
                                             transaction = item,
                                             latestRates = latestRates,
                                             currencyMap = currencyMap,
+                                            categories = categories,
                                             onEdit = { editingTransaction = item },
                                             onDelete = {
                                                 scope.launch {
@@ -419,6 +429,7 @@ fun LedgerHomeScreen(
                     dao = dao,
                     latestRates = latestRates,
                     currencyMap = currencyMap,
+                    categories = categories,
                     rateSyncStatus = rateSyncStatus,
                     snackbarHostState = snackbarHostState,
                     onEditTransaction = { item -> editingTransaction = item },
@@ -500,7 +511,7 @@ fun LedgerHomeScreen(
                 onSaveCurrency = saveCustomCurrency,
                 onDeleteCurrency = deleteCustomCurrency,
                 onAddCategory = addCategory,
-                onRenameCategory = renameCategory,
+                onUpdateCategory = updateCategory,
                 onDeleteCategory = deleteCategory
             )
         }
@@ -525,7 +536,7 @@ fun LedgerHomeScreen(
                 onSaveCurrency = saveCustomCurrency,
                 onDeleteCurrency = deleteCustomCurrency,
                 onAddCategory = addCategory,
-                onRenameCategory = renameCategory,
+                onUpdateCategory = updateCategory,
                 onDeleteCategory = deleteCategory
             )
         }
@@ -637,6 +648,7 @@ fun TransactionRowContent(
     transaction: Transaction,
     latestRates: Map<String, Double>,
     currencyMap: Map<String, CurrencyEntity>,
+    categories: List<CategoryEntity>,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -651,6 +663,7 @@ fun TransactionRowContent(
     val baseCents = transaction.effectiveBaseAmountInCents(latestRates)
     val symbol = DefaultLedgerSeed.symbolFor(transaction.currency, currencyMap)
     val avatarColor = categoryAccentColor(transaction.category, ledgerColors.chartPalette)
+    val emoji = DefaultLedgerSeed.emojiFor(transaction.type, transaction.category, categories)
 
     Row(
         modifier = Modifier
@@ -659,7 +672,11 @@ fun TransactionRowContent(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CategoryAvatar(category = transaction.category, color = avatarColor)
+        CategoryAvatar(
+            category = transaction.category,
+            color = avatarColor,
+            emoji = emoji
+        )
 
         Spacer(modifier = Modifier.width(12.dp))
 

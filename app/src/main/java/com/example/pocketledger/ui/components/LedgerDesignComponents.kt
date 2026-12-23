@@ -114,9 +114,15 @@ fun CategoryAvatar(
     category: String,
     color: Color,
     modifier: Modifier = Modifier,
-    size: Dp = 36.dp
+    emoji: String? = null,
+    size: Dp = 38.dp
 ) {
-    val initial = category.trim().firstOrNull()?.uppercase() ?: "•"
+    val hasEmoji = !emoji.isNullOrBlank()
+    val displayText = if (hasEmoji) {
+        emoji!!
+    } else {
+        category.trim().firstOrNull()?.uppercase() ?: "•"
+    }
     Box(
         modifier = modifier
             .size(size)
@@ -125,10 +131,10 @@ fun CategoryAvatar(
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = initial,
+            text = displayText,
             color = color,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 14.sp
+            fontSize = if (hasEmoji) 18.sp else 14.sp
         )
     }
 }

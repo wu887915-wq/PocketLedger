@@ -105,4 +105,22 @@ class CustomConfigAndTemplateTest {
         assertEquals(TransactionType.INCOME, txCny.type)
         assertEquals("交通补贴", txCny.note)
     }
+
+    @Test
+    fun categoryEmojiLookup_prefersCustomEmojiWithFallbacks() {
+        val categories = listOf(
+            CategoryEntity(id = 1L, name = "餐饮", type = TransactionType.EXPENSE, icon = "🍣"),
+            CategoryEntity(id = 2L, name = "咖啡", type = TransactionType.EXPENSE, icon = "☕"),
+            CategoryEntity(id = 3L, name = "空图标", type = TransactionType.EXPENSE, icon = "")
+        )
+
+        // Custom overridden emoji on built-in category
+        assertEquals("🍣", DefaultLedgerSeed.emojiFor(TransactionType.EXPENSE, "餐饮", categories))
+        // Custom category emoji
+        assertEquals("☕", DefaultLedgerSeed.emojiFor(TransactionType.EXPENSE, "咖啡", categories))
+        // Blank icon falls back to default or generic tag
+        assertEquals(DefaultLedgerSeed.FALLBACK_CATEGORY_EMOJI, DefaultLedgerSeed.emojiFor(TransactionType.EXPENSE, "空图标", categories))
+        // Built-in category not in list falls back to seed emoji
+        assertEquals("🚇", DefaultLedgerSeed.emojiFor(TransactionType.EXPENSE, "交通", categories))
+    }
 }

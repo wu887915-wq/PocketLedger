@@ -1,5 +1,6 @@
 package com.example.pocketledger
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -25,7 +26,9 @@ data class CategoryEntity(
     val id: Long = 0L,
     val name: String,
     val type: TransactionType,
-    val sortOrder: Int = 0
+    val sortOrder: Int = 0,
+    @ColumnInfo(defaultValue = "''")
+    val icon: String = ""
 )
 
 @Entity(tableName = "templates")
@@ -59,8 +62,63 @@ object DefaultLedgerSeed {
         CurrencyEntity("NZD", "新西兰元", "NZ$", 4.35, isCustom = false, usageCount = 0, lastUsedAt = 0L)
     )
 
-    val expenseCategories: List<String> = listOf("餐饮", "交通", "购物", "娱乐", "学习", "其他")
-    val incomeCategories: List<String> = listOf("工资", "奖金", "兼职", "理财", "报销", "其他")
+    val expenseCategorySeeds: List<Pair<String, String>> = listOf(
+        "餐饮" to "🍜",
+        "交通" to "🚇",
+        "购物" to "🛍️",
+        "娱乐" to "🎮",
+        "学习" to "📚",
+        "其他" to "📌"
+    )
+
+    val incomeCategorySeeds: List<Pair<String, String>> = listOf(
+        "工资" to "💼",
+        "奖金" to "🎁",
+        "兼职" to "💻",
+        "理财" to "📈",
+        "报销" to "🧾",
+        "其他" to "📌"
+    )
+
+    val expenseCategories: List<String> = expenseCategorySeeds.map { it.first }
+    val incomeCategories: List<String> = incomeCategorySeeds.map { it.first }
+
+    val emojiPresets: List<String> = listOf(
+        "🍜", "☕", "🧋", "🍔", "🚇", "🚕", "✈️", "🛍️",
+        "👕", "🏠", "💡", "💊", "🎮", "🎬", "📚", "🏋️",
+        "🐾", "🎵", "💼", "🎁", "💻", "📈", "🧾", "📌",
+        "🏷️", "🎉", "🌸", "💳"
+    )
+
+    const val FALLBACK_CATEGORY_EMOJI = "🏷️"
+
+    private val defaultEmojiByName: Map<String, String> =
+        (expenseCategorySeeds + incomeCategorySeeds).toMap()
+
+    fun defaultEmojiFor(categoryName: String): String {
+        return defaultEmojiByName[categoryName] ?: FALLBACK_CATEGORY_EMOJI
+    }
+
+    fun emojiFor(
+        type: TransactionType,
+        categoryName: String,
+        categories: List<CategoryEntity>
+    ): String {
+        val exact = categories.firstOrNull { it.type == type && it.name == categoryName }?.icon
+        if (!exact.isNullOrBlank()) return exact
+        val anyType = categories.firstOrNull { it.name == categoryName }?.icon
+        if (!anyType.isNullOrBlank()) return anyType
+        return defaultEmojiFor(categoryName)
+    }
+
+    fun emojiForName(
+        categoryName: String,
+        categories: List<CategoryEntity>
+    ): String {
+        val matched = categories.firstOrNull { it.name == categoryName }?.icon
+        if (!matched.isNullOrBlank()) return matched
+        return defaultEmojiFor(categoryName)
+    }
 
     fun symbolFor(code: String, currencyMap: Map<String, CurrencyEntity>): String {
         return currencyMap[code]?.symbol

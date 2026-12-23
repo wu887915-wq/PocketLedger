@@ -41,6 +41,7 @@ fun ReportsScreen(
     dao: TransactionDao,
     latestRates: Map<String, Double>,
     currencyMap: Map<String, CurrencyEntity>,
+    categories: List<CategoryEntity>,
     rateSyncStatus: String,
     snackbarHostState: SnackbarHostState,
     onEditTransaction: (Transaction) -> Unit,
@@ -89,6 +90,7 @@ fun ReportsScreen(
                     dao = dao,
                     latestRates = latestRates,
                     currencyMap = currencyMap,
+                    categories = categories,
                     rateSyncStatus = rateSyncStatus,
                     snackbarHostState = snackbarHostState,
                     onEditTransaction = onEditTransaction,
@@ -99,6 +101,7 @@ fun ReportsScreen(
                     dao = dao,
                     latestRates = latestRates,
                     currencyMap = currencyMap,
+                    categories = categories,
                     rateSyncStatus = rateSyncStatus,
                     snackbarHostState = snackbarHostState,
                     onEditTransaction = onEditTransaction,
@@ -114,6 +117,7 @@ fun YearlyStatsScreen(
     dao: TransactionDao,
     latestRates: Map<String, Double>,
     currencyMap: Map<String, CurrencyEntity>,
+    categories: List<CategoryEntity>,
     rateSyncStatus: String,
     snackbarHostState: SnackbarHostState,
     onEditTransaction: (Transaction) -> Unit,
@@ -261,6 +265,7 @@ fun YearlyStatsScreen(
                 onSelectType = { selectedStatType = it },
                 totalCents = activeTypeTotalCents,
                 categories = activeCategories,
+                allCategories = categories,
                 periodPrefix = "当年"
             )
         }
@@ -308,6 +313,7 @@ fun YearlyStatsScreen(
                             transaction = item,
                             latestRates = latestRates,
                             currencyMap = currencyMap,
+                            categories = categories,
                             onEdit = { onEditTransaction(item) },
                             onDelete = { onDeleteTransaction(item) }
                         )

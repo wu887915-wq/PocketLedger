@@ -1,7 +1,6 @@
 package com.example.pocketledger
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -52,8 +51,8 @@ fun NewTransactionPagerDialog(
     onDeleteTemplate: suspend (TransactionTemplateEntity) -> Unit,
     onSaveCurrency: suspend (CurrencyEntity) -> String?,
     onDeleteCurrency: suspend (CurrencyEntity) -> String?,
-    onAddCategory: suspend (TransactionType, String) -> String?,
-    onRenameCategory: suspend (CategoryEntity, String) -> String?,
+    onAddCategory: suspend (TransactionType, String, String) -> String?,
+    onUpdateCategory: suspend (CategoryEntity, String, String) -> String?,
     onDeleteCategory: suspend (CategoryEntity) -> String?
 ) {
     val scope = rememberCoroutineScope()
@@ -147,6 +146,7 @@ fun NewTransactionPagerDialog(
                     if (page == 0) {
                         TemplateListPane(
                             templates = templates,
+                            categories = categories,
                             currencyMap = currencyMap,
                             onAddTemplate = {
                                 editingTemplate = null
@@ -178,7 +178,7 @@ fun NewTransactionPagerDialog(
                             onSaveCurrency = onSaveCurrency,
                             onDeleteCurrency = onDeleteCurrency,
                             onAddCategory = onAddCategory,
-                            onRenameCategory = onRenameCategory,
+                            onUpdateCategory = onUpdateCategory,
                             onDeleteCategory = onDeleteCategory,
                             onDismiss = onDismiss,
                             onConfirm = onSaveTransaction
@@ -197,7 +197,7 @@ fun NewTransactionPagerDialog(
             onSaveCurrency = onSaveCurrency,
             onDeleteCurrency = onDeleteCurrency,
             onAddCategory = onAddCategory,
-            onRenameCategory = onRenameCategory,
+            onUpdateCategory = onUpdateCategory,
             onDeleteCategory = onDeleteCategory,
             onDismiss = {
                 showTemplateEditor = false
@@ -225,8 +225,8 @@ fun EditTransactionDialog(
     onConfirm: (Transaction) -> Unit,
     onSaveCurrency: suspend (CurrencyEntity) -> String?,
     onDeleteCurrency: suspend (CurrencyEntity) -> String?,
-    onAddCategory: suspend (TransactionType, String) -> String?,
-    onRenameCategory: suspend (CategoryEntity, String) -> String?,
+    onAddCategory: suspend (TransactionType, String, String) -> String?,
+    onUpdateCategory: suspend (CategoryEntity, String, String) -> String?,
     onDeleteCategory: suspend (CategoryEntity) -> String?
 ) {
     Dialog(
@@ -285,7 +285,7 @@ fun EditTransactionDialog(
                     onSaveCurrency = onSaveCurrency,
                     onDeleteCurrency = onDeleteCurrency,
                     onAddCategory = onAddCategory,
-                    onRenameCategory = onRenameCategory,
+                    onUpdateCategory = onUpdateCategory,
                     onDeleteCategory = onDeleteCategory,
                     onDismiss = onDismiss,
                     onConfirm = onConfirm,
@@ -299,6 +299,7 @@ fun EditTransactionDialog(
 @Composable
 private fun TemplateListPane(
     templates: List<TransactionTemplateEntity>,
+    categories: List<CategoryEntity>,
     currencyMap: Map<String, CurrencyEntity>,
     onAddTemplate: () -> Unit,
     onEditTemplate: (TransactionTemplateEntity) -> Unit,
@@ -358,6 +359,7 @@ private fun TemplateListPane(
                     }
                     val symbol = DefaultLedgerSeed.symbolFor(tpl.currency, currencyMap)
                     val avatarColor = categoryAccentColor(tpl.category, ledgerColors.chartPalette)
+                    val emoji = DefaultLedgerSeed.emojiFor(tpl.type, tpl.category, categories)
 
                     LedgerCard(
                         onClick = { onPrefill(tpl) },
@@ -371,7 +373,12 @@ private fun TemplateListPane(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                CategoryAvatar(category = tpl.category, color = avatarColor, size = 40.dp)
+                                CategoryAvatar(
+                                    category = tpl.category,
+                                    color = avatarColor,
+                                    emoji = emoji,
+                                    size = 42.dp
+                                )
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
@@ -461,8 +468,8 @@ private fun TemplateEditorDialog(
     categories: List<CategoryEntity>,
     onSaveCurrency: suspend (CurrencyEntity) -> String?,
     onDeleteCurrency: suspend (CurrencyEntity) -> String?,
-    onAddCategory: suspend (TransactionType, String) -> String?,
-    onRenameCategory: suspend (CategoryEntity, String) -> String?,
+    onAddCategory: suspend (TransactionType, String, String) -> String?,
+    onUpdateCategory: suspend (CategoryEntity, String, String) -> String?,
     onDeleteCategory: suspend (CategoryEntity) -> String?,
     onDismiss: () -> Unit,
     onConfirm: (TransactionTemplateEntity) -> Unit
@@ -500,7 +507,9 @@ private fun TemplateEditorDialog(
         )
     }
     var noteText by remember { mutableStateOf(initial?.note ?: "") }
+    var showCategoryPicker by remember { mutableStateOf(false) }
 
+    val currentEmoji = DefaultLedgerSeed.emojiFor(selectedType, selectedCategory, categories)
     val parsedAmount = amountText.toDoubleOrNull()
     val canSave = nameText.trim().isNotEmpty() &&
             parsedAmount != null &&
@@ -560,14 +569,11 @@ private fun TemplateEditorDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                CategorySelectorSection(
-                    type = selectedType,
-                    categories = categories,
-                    selectedCategory = selectedCategory,
-                    onSelectCategory = { selectedCategory = it },
-                    onAddCategory = onAddCategory,
-                    onRenameCategory = onRenameCategory,
-                    onDeleteCategory = onDeleteCategory
+                FormRowTile(
+                    title = "分类",
+                    primaryValue = "$currentEmoji  $selectedCategory",
+                    secondaryValue = "点击选择或自定义分类",
+                    onClick = { showCategoryPicker = true }
                 )
 
                 OutlinedTextField(
@@ -609,6 +615,19 @@ private fun TemplateEditorDialog(
             }
         }
     )
+
+    if (showCategoryPicker) {
+        CategoryPickerDialog(
+            type = selectedType,
+            categories = categories,
+            selectedCategory = selectedCategory,
+            onSelectCategory = { selectedCategory = it },
+            onAddCategory = onAddCategory,
+            onUpdateCategory = onUpdateCategory,
+            onDeleteCategory = onDeleteCategory,
+            onDismiss = { showCategoryPicker = false }
+        )
+    }
 }
 
 @Composable
@@ -750,8 +769,8 @@ private fun TransactionFormBody(
     latestRates: Map<String, Double>,
     onSaveCurrency: suspend (CurrencyEntity) -> String?,
     onDeleteCurrency: suspend (CurrencyEntity) -> String?,
-    onAddCategory: suspend (TransactionType, String) -> String?,
-    onRenameCategory: suspend (CategoryEntity, String) -> String?,
+    onAddCategory: suspend (TransactionType, String, String) -> String?,
+    onUpdateCategory: suspend (CategoryEntity, String, String) -> String?,
     onDeleteCategory: suspend (CategoryEntity) -> String?,
     onDismiss: () -> Unit,
     onConfirm: (Transaction) -> Unit,
@@ -765,7 +784,6 @@ private fun TransactionFormBody(
             initialTransaction?.type ?: prefillTemplate?.type ?: TransactionType.EXPENSE
         )
     }
-    // 新建记账默认人民币，需要外币时点进「币种」再修改
     var selectedCurrency by remember {
         mutableStateOf(
             initialTransaction?.currency ?: prefillTemplate?.currency ?: BASE_CURRENCY_CODE
@@ -840,10 +858,10 @@ private fun TransactionFormBody(
     var isFetchingRate by remember { mutableStateOf(false) }
     var skipInitialAutoFetch by remember { mutableStateOf(isEditing) }
 
-    // 三个点进展开的子弹窗开关
     var showCurrencyRateDialog by remember { mutableStateOf(false) }
     var showDateTimeDialog by remember { mutableStateOf(false) }
     var showCategoryNoteDialog by remember { mutableStateOf(false) }
+    var showCategoryPickerDialog by remember { mutableStateOf(false) }
 
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
@@ -926,6 +944,7 @@ private fun TransactionFormBody(
     } else null
     val currencySymbol = DefaultLedgerSeed.symbolFor(selectedCurrency, currencyMap)
     val currencyName = currencyMap[selectedCurrency]?.name ?: selectedCurrency
+    val currentCategoryEmoji = DefaultLedgerSeed.emojiFor(selectedType, selectedCategory, categories)
 
     Column(modifier = modifier.fillMaxSize()) {
         Column(
@@ -934,13 +953,13 @@ private fun TransactionFormBody(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. 支出 / 收入选择（大号醒目）
+            // 1. 支出 / 收入选择
             TypeSegmentedSelector(
                 selectedType = selectedType,
                 onSelectType = { selectedType = it }
             )
 
-            // 2. 金额输入（独立大号模块）
+            // 2. 金额输入
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.background,
@@ -996,7 +1015,7 @@ private fun TransactionFormBody(
                 }
             }
 
-            // 3. 币种（打包币种 + 汇率 + 锁定状态，默认 CNY，点进修改）
+            // 3. 币种（默认人民币，点进修改币种与汇率）
             FormRowTile(
                 title = "币种",
                 primaryValue = if (selectedCurrency == BASE_CURRENCY_CODE) {
@@ -1021,7 +1040,7 @@ private fun TransactionFormBody(
                 onClick = { showCurrencyRateDialog = true }
             )
 
-            // 4. 时间（封装成一格，点进调整具体日期与时间）
+            // 4. 时间（点进调整日期与时间）
             FormRowTile(
                 title = "时间",
                 primaryValue = "${formatDateOnly(selectedTimestamp)}  ${formatHourMinuteOnly(selectedTimestamp)}",
@@ -1029,10 +1048,14 @@ private fun TransactionFormBody(
                 onClick = { showDateTimeDialog = true }
             )
 
-            // 5. 分类与备注（打包成一栏，点进选择分类与编写备注）
+            // 5. 分类与备注（点进二级菜单选分类 + 写备注）
             FormRowTile(
                 title = "分类",
-                primaryValue = selectedCategory.ifBlank { "请选择分类" },
+                primaryValue = if (selectedCategory.isNotBlank()) {
+                    "$currentCategoryEmoji  $selectedCategory"
+                } else {
+                    "请选择分类"
+                },
                 secondaryValue = if (noteText.isNotBlank()) "备注：${noteText.trim()}" else "点击选择分类或填写备注",
                 onClick = { showCategoryNoteDialog = true }
             )
@@ -1245,30 +1268,19 @@ private fun TransactionFormBody(
         )
     }
 
-    // 子弹窗 3：选择分类与填写备注
+    // 子弹窗 3：分类与备注（分类为二级菜单入口）
     if (showCategoryNoteDialog) {
         AlertDialog(
             onDismissRequest = { showCategoryNoteDialog = false },
             containerColor = MaterialTheme.colorScheme.surface,
             title = { Text("分类与备注", fontSize = 20.sp, fontWeight = FontWeight.SemiBold) },
             text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Text(
-                        text = if (selectedType == TransactionType.EXPENSE) "选择支出分类" else "选择收入分类",
-                        fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    CategorySelectorSection(
-                        type = selectedType,
-                        categories = categories,
-                        selectedCategory = selectedCategory,
-                        onSelectCategory = { selectedCategory = it },
-                        onAddCategory = onAddCategory,
-                        onRenameCategory = onRenameCategory,
-                        onDeleteCategory = onDeleteCategory
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    FormRowTile(
+                        title = "分类",
+                        primaryValue = "$currentCategoryEmoji  $selectedCategory",
+                        secondaryValue = "点击进入分类菜单选择或管理",
+                        onClick = { showCategoryPickerDialog = true }
                     )
                     OutlinedTextField(
                         value = noteText,
@@ -1287,6 +1299,20 @@ private fun TransactionFormBody(
                     Text("完成", fontSize = 15.sp)
                 }
             }
+        )
+    }
+
+    // 二级菜单弹窗：分类选择与自定义管理
+    if (showCategoryPickerDialog) {
+        CategoryPickerDialog(
+            type = selectedType,
+            categories = categories,
+            selectedCategory = selectedCategory,
+            onSelectCategory = { selectedCategory = it },
+            onAddCategory = onAddCategory,
+            onUpdateCategory = onUpdateCategory,
+            onDeleteCategory = onDeleteCategory,
+            onDismiss = { showCategoryPickerDialog = false }
         )
     }
 

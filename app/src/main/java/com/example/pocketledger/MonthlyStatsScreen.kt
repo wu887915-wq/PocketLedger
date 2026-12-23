@@ -35,6 +35,7 @@ fun MonthlyStatsScreen(
     dao: TransactionDao,
     latestRates: Map<String, Double>,
     currencyMap: Map<String, CurrencyEntity>,
+    categories: List<CategoryEntity>,
     rateSyncStatus: String,
     snackbarHostState: SnackbarHostState,
     onEditTransaction: (Transaction) -> Unit,
@@ -161,6 +162,7 @@ fun MonthlyStatsScreen(
                 onSelectType = { selectedStatType = it },
                 totalCents = activeTypeTotalCents,
                 categories = activeCategories,
+                allCategories = categories,
                 periodPrefix = "当月"
             )
         }
@@ -208,6 +210,7 @@ fun MonthlyStatsScreen(
                             transaction = item,
                             latestRates = latestRates,
                             currencyMap = currencyMap,
+                            categories = categories,
                             onEdit = { onEditTransaction(item) },
                             onDelete = { onDeleteTransaction(item) }
                         )
@@ -376,6 +379,7 @@ internal fun CategoryBreakdownCard(
     onSelectType: (TransactionType) -> Unit,
     totalCents: Long,
     categories: List<CategoryStat>,
+    allCategories: List<CategoryEntity>,
     periodPrefix: String = "当月"
 ) {
     val typeLabel = if (selectedType == TransactionType.EXPENSE) "支出" else "收入"
@@ -443,7 +447,8 @@ internal fun CategoryBreakdownCard(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     categories.forEachIndexed { index, stat ->
                         val color = chartPalette[index % chartPalette.size]
-                        CategoryStatItem(stat = stat, color = color)
+                        val emoji = DefaultLedgerSeed.emojiFor(selectedType, stat.category, allCategories)
+                        CategoryStatItem(stat = stat, emoji = emoji, color = color)
                     }
                 }
             }
@@ -509,6 +514,7 @@ private fun CategoryDonutChart(
 @Composable
 private fun CategoryStatItem(
     stat: CategoryStat,
+    emoji: String,
     color: Color
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -523,6 +529,11 @@ private fun CategoryStatItem(
                     .background(color)
             )
             Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = emoji,
+                fontSize = 15.sp
+            )
+            Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = stat.category,
                 style = MaterialTheme.typography.titleSmall

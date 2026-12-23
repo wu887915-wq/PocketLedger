@@ -6,8 +6,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -16,7 +18,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.pocketledger.ui.components.CategoryAvatar
 import com.example.pocketledger.ui.components.CurrencyBadge
+import com.example.pocketledger.ui.components.categoryAccentColor
 import com.example.pocketledger.ui.theme.LedgerMoneyStyles
 import com.example.pocketledger.ui.theme.LedgerTheme
 import kotlinx.coroutines.launch
@@ -103,7 +107,7 @@ private fun CurrencyPickerDialog(
                         showFormDialog = true
                     }
                 ) {
-                    Text("+ 自定义")
+                    Text("+ 自定义", fontSize = 15.sp)
                 }
             }
         },
@@ -159,7 +163,7 @@ private fun CurrencyPickerDialog(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "${currency.name} (${currency.symbol})",
-                                        style = MaterialTheme.typography.titleSmall,
+                                        fontSize = 15.sp,
                                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                         color = if (isSelected) {
                                             MaterialTheme.colorScheme.onPrimaryContainer
@@ -217,7 +221,7 @@ private fun CurrencyPickerDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("关闭")
+                Text("关闭", fontSize = 15.sp)
             }
         }
     )
@@ -361,65 +365,148 @@ private fun CustomCurrencyFormDialog(
                     }
                 }
             ) {
-                Text("保存")
+                Text("保存", fontSize = 15.sp)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("取消")
+                Text("取消", fontSize = 15.sp)
             }
         }
     )
 }
 
+/**
+ * 二级分类选择菜单弹窗：大字号 Emoji + 分类名，便于清晰阅读选择，内置「+ 管理」自定义入口
+ */
 @Composable
-fun CategorySelectorSection(
+fun CategoryPickerDialog(
     type: TransactionType,
     categories: List<CategoryEntity>,
     selectedCategory: String,
     onSelectCategory: (String) -> Unit,
-    onAddCategory: suspend (TransactionType, String) -> String?,
-    onRenameCategory: suspend (CategoryEntity, String) -> String?,
-    onDeleteCategory: suspend (CategoryEntity) -> String?
+    onAddCategory: suspend (TransactionType, String, String) -> String?,
+    onUpdateCategory: suspend (CategoryEntity, String, String) -> String?,
+    onDeleteCategory: suspend (CategoryEntity) -> String?,
+    onDismiss: () -> Unit
 ) {
+    val ledgerColors = LedgerTheme.colors
     var showManager by remember { mutableStateOf(false) }
 
     val typedCategories = remember(categories, type) {
         categories.filter { it.type == type }
     }
 
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        items(typedCategories, key = { it.id }) { category ->
-            FilterChip(
-                selected = selectedCategory == category.name,
-                onClick = { onSelectCategory(category.name) },
-                label = { Text(category.name, fontSize = 15.sp, fontWeight = FontWeight.Medium) }
-            )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (type == TransactionType.EXPENSE) "选择支出分类" else "选择收入分类",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                TextButton(onClick = { showManager = true }) {
+                    Text("+ 管理", fontSize = 15.sp)
+                }
+            }
+        },
+        text = {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(typedCategories, key = { it.id }) { category ->
+                    val isSelected = category.name == selectedCategory
+                    val emoji = category.icon.ifBlank { DefaultLedgerSeed.defaultEmojiFor(category.name) }
+                    val accent = categoryAccentColor(category.name, ledgerColors.chartPalette)
+
+                    Surface(
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.background
+                        },
+                        border = BorderStroke(
+                            width = if (isSelected) 1.5.dp else 1.dp,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            }
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onSelectCategory(category.name)
+                                onDismiss()
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CategoryAvatar(
+                                category = category.name,
+                                color = accent,
+                                emoji = emoji,
+                                size = 40.dp
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Text(
+                                text = category.name,
+                                fontSize = 17.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isSelected) {
+                                Text(
+                                    text = "✓",
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("关闭", fontSize = 15.sp)
+            }
         }
-        item(key = "manage_categories") {
-            AssistChip(
-                onClick = { showManager = true },
-                label = { Text("+ 管理分类", fontSize = 14.sp) }
-            )
-        }
-    }
+    )
 
     if (showManager) {
         CategoryManagerDialog(
             initialType = type,
             allCategories = categories,
-            onAddCategory = { targetType, name ->
-                val err = onAddCategory(targetType, name)
+            onAddCategory = { targetType, name, icon ->
+                val err = onAddCategory(targetType, name, icon)
                 if (err == null && targetType == type) {
                     onSelectCategory(name.trim())
                 }
                 err
             },
-            onRenameCategory = { category, newName ->
-                val err = onRenameCategory(category, newName)
+            onUpdateCategory = { category, newName, newIcon ->
+                val err = onUpdateCategory(category, newName, newIcon)
                 if (err == null && category.type == type && selectedCategory == category.name) {
                     onSelectCategory(newName.trim())
                 }
@@ -444,16 +531,15 @@ fun CategorySelectorSection(
 private fun CategoryManagerDialog(
     initialType: TransactionType,
     allCategories: List<CategoryEntity>,
-    onAddCategory: suspend (TransactionType, String) -> String?,
-    onRenameCategory: suspend (CategoryEntity, String) -> String?,
+    onAddCategory: suspend (TransactionType, String, String) -> String?,
+    onUpdateCategory: suspend (CategoryEntity, String, String) -> String?,
     onDeleteCategory: suspend (CategoryEntity) -> String?,
     onDismiss: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var activeType by remember { mutableStateOf(initialType) }
-    var newCategoryName by remember { mutableStateOf("") }
-    var renamingTarget by remember { mutableStateOf<CategoryEntity?>(null) }
-    var renameText by remember { mutableStateOf("") }
+    var editingTarget by remember { mutableStateOf<CategoryEntity?>(null) }
+    var showCreateForm by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     val visibleCategories = remember(allCategories, activeType) {
@@ -463,7 +549,18 @@ private fun CategoryManagerDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
-        title = { Text("自定义分类管理", style = MaterialTheme.typography.titleLarge) },
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("自定义分类管理", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                TextButton(onClick = { showCreateForm = true }) {
+                    Text("+ 新增", fontSize = 15.sp)
+                }
+            }
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -473,7 +570,7 @@ private fun CategoryManagerDialog(
                             activeType = TransactionType.EXPENSE
                             errorMsg = null
                         },
-                        label = { Text("支出分类") }
+                        label = { Text("支出分类", fontSize = 14.sp) }
                     )
                     FilterChip(
                         selected = activeType == TransactionType.INCOME,
@@ -481,40 +578,8 @@ private fun CategoryManagerDialog(
                             activeType = TransactionType.INCOME
                             errorMsg = null
                         },
-                        label = { Text("收入分类") }
+                        label = { Text("收入分类", fontSize = 14.sp) }
                     )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = newCategoryName,
-                        onValueChange = {
-                            newCategoryName = it
-                            errorMsg = null
-                        },
-                        label = { Text("新增分类名") },
-                        shape = RoundedCornerShape(12.dp),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Button(
-                        onClick = {
-                            scope.launch {
-                                val err = onAddCategory(activeType, newCategoryName)
-                                errorMsg = err
-                                if (err == null) {
-                                    newCategoryName = ""
-                                }
-                            }
-                        },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp)
-                    ) {
-                        Text("添加")
-                    }
                 }
 
                 if (errorMsg != null) {
@@ -528,12 +593,13 @@ private fun CategoryManagerDialog(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 260.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .heightIn(max = 280.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(visibleCategories, key = { it.id }) { category ->
+                        val emoji = category.icon.ifBlank { DefaultLedgerSeed.defaultEmojiFor(category.name) }
                         Surface(
-                            color = MaterialTheme.colorScheme.surface,
+                            color = MaterialTheme.colorScheme.background,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
@@ -541,22 +607,22 @@ private fun CategoryManagerDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Text(text = emoji, fontSize = 20.sp)
+                                Spacer(modifier = Modifier.width(10.dp))
                                 Text(
                                     text = category.name,
                                     modifier = Modifier.weight(1f),
-                                    style = MaterialTheme.typography.titleSmall
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium
                                 )
                                 TextButton(
-                                    onClick = {
-                                        renamingTarget = category
-                                        renameText = category.name
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 6.dp)
+                                    onClick = { editingTarget = category },
+                                    contentPadding = PaddingValues(horizontal = 8.dp)
                                 ) {
-                                    Text("重命名", style = MaterialTheme.typography.labelMedium)
+                                    Text("编辑", fontSize = 14.sp)
                                 }
                                 TextButton(
                                     onClick = {
@@ -565,11 +631,11 @@ private fun CategoryManagerDialog(
                                         }
                                     },
                                     enabled = visibleCategories.size > 1,
-                                    contentPadding = PaddingValues(horizontal = 6.dp)
+                                    contentPadding = PaddingValues(horizontal = 8.dp)
                                 ) {
                                     Text(
                                         text = "删除",
-                                        style = MaterialTheme.typography.labelMedium,
+                                        fontSize = 14.sp,
                                         color = if (visibleCategories.size > 1) {
                                             LedgerTheme.colors.expense
                                         } else {
@@ -585,47 +651,156 @@ private fun CategoryManagerDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("完成")
+                Text("完成", fontSize = 15.sp)
             }
         }
     )
 
-    val target = renamingTarget
-    if (target != null) {
-        AlertDialog(
-            onDismissRequest = { renamingTarget = null },
-            containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("重命名分类") },
-            text = {
-                OutlinedTextField(
-                    value = renameText,
-                    onValueChange = { renameText = it },
-                    label = { Text("新分类名") },
-                    shape = RoundedCornerShape(12.dp),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        scope.launch {
-                            val err = onRenameCategory(target, renameText)
-                            errorMsg = err
-                            if (err == null) {
-                                renamingTarget = null
-                            }
-                        }
+    if (showCreateForm) {
+        CategoryEditFormDialog(
+            title = if (activeType == TransactionType.EXPENSE) "新增支出分类" else "新增收入分类",
+            initialName = "",
+            initialEmoji = DefaultLedgerSeed.FALLBACK_CATEGORY_EMOJI,
+            onDismiss = { showCreateForm = false },
+            onConfirm = { name, emoji ->
+                scope.launch {
+                    val err = onAddCategory(activeType, name, emoji)
+                    errorMsg = err
+                    if (err == null) {
+                        showCreateForm = false
                     }
-                ) {
-                    Text("确定")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { renamingTarget = null }) {
-                    Text("取消")
                 }
             }
         )
     }
+
+    val target = editingTarget
+    if (target != null) {
+        CategoryEditFormDialog(
+            title = "编辑分类与图标",
+            initialName = target.name,
+            initialEmoji = target.icon.ifBlank { DefaultLedgerSeed.defaultEmojiFor(target.name) },
+            onDismiss = { editingTarget = null },
+            onConfirm = { newName, newEmoji ->
+                scope.launch {
+                    val err = onUpdateCategory(target, newName, newEmoji)
+                    errorMsg = err
+                    if (err == null) {
+                        editingTarget = null
+                    }
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun CategoryEditFormDialog(
+    title: String,
+    initialName: String,
+    initialEmoji: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String, String) -> Unit
+) {
+    var nameText by remember { mutableStateOf(initialName) }
+    var emojiText by remember { mutableStateOf(initialEmoji) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text(title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = emojiText,
+                        onValueChange = { input ->
+                            emojiText = input.trim().take(4)
+                        },
+                        label = { Text("Emoji") },
+                        textStyle = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp),
+                        shape = RoundedCornerShape(12.dp),
+                        singleLine = true,
+                        modifier = Modifier.width(88.dp)
+                    )
+                    OutlinedTextField(
+                        value = nameText,
+                        onValueChange = { nameText = it },
+                        label = { Text("分类名称") },
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                        shape = RoundedCornerShape(12.dp),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Text(
+                    text = "常用图标（也可在左侧框内自行输入任意 Emoji）",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                val rows = remember { DefaultLedgerSeed.emojiPresets.chunked(7) }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    rows.forEach { rowEmojis ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            rowEmojis.forEach { preset ->
+                                val isPicked = emojiText == preset
+                                Surface(
+                                    onClick = { emojiText = preset },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isPicked) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.background
+                                    },
+                                    border = BorderStroke(
+                                        width = 1.dp,
+                                        color = if (isPicked) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.outlineVariant
+                                        }
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(38.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(text = preset, fontSize = 18.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val finalEmoji = emojiText.trim().ifEmpty { DefaultLedgerSeed.FALLBACK_CATEGORY_EMOJI }
+                    onConfirm(nameText.trim(), finalEmoji)
+                },
+                enabled = nameText.trim().isNotEmpty()
+            ) {
+                Text("确定", fontSize = 15.sp)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消", fontSize = 15.sp)
+            }
+        }
+    )
 }

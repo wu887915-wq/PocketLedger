@@ -78,10 +78,12 @@ interface CategoryDao {
     suspend fun updateTemplateCategoryName(type: TransactionType, oldName: String, newName: String)
 
     @RoomTransaction
-    suspend fun renameCategory(category: CategoryEntity, newName: String) {
-        upsert(category.copy(name = newName))
-        updateTransactionCategoryName(category.type, category.name, newName)
-        updateTemplateCategoryName(category.type, category.name, newName)
+    suspend fun updateCategory(category: CategoryEntity, newName: String, newIcon: String) {
+        upsert(category.copy(name = newName, icon = newIcon))
+        if (category.name != newName) {
+            updateTransactionCategoryName(category.type, category.name, newName)
+            updateTemplateCategoryName(category.type, category.name, newName)
+        }
     }
 }
 
@@ -128,7 +130,7 @@ interface TemplateDao {
         CurrencyEntity::class,
         TransactionTemplateEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 @TypeConverters(LedgerConverters::class)
@@ -189,7 +191,19 @@ abstract class LedgerDatabase : RoomDatabase() {
                     """.trimIndent()
                 )
 
-                seedDefaultConfig(db)
+                seedCurrencies(db)
+                DefaultLedgerSeed.expenseCategories.forEachIndexed { index, name ->
+                    db.execSQL(
+                        "INSERT OR IGNORE INTO `categories` (`name`, `type`, `sortOrder`) VALUES (?, ?, ?)",
+                        arrayOf<Any>(name, TransactionType.EXPENSE.name, index)
+                    )
+                }
+                DefaultLedgerSeed.incomeCategories.forEachIndexed { index, name ->
+                    db.execSQL(
+                        "INSERT OR IGNORE INTO `categories` (`name`, `type`, `sortOrder`) VALUES (?, ?, ?)",
+                        arrayOf<Any>(name, TransactionType.INCOME.name, index)
+                    )
+                }
 
                 // 兼容历史账单中已使用的分类名
                 db.execSQL(
@@ -203,14 +217,48 @@ abstract class LedgerDatabase : RoomDatabase() {
             }
         }
 
-        private val seedCallback = object : Callback() {
-            override fun onCreate(db: SupportSQLiteDatabase) {
-                super.onCreate(db)
-                seedDefaultConfig(db)
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `categories` ADD COLUMN `icon` TEXT NOT NULL DEFAULT ''")
+                for ((name, emoji) in DefaultLedgerSeed.expenseCategorySeeds) {
+                    db.execSQL(
+                        "UPDATE `categories` SET `icon` = ? WHERE `type` = ? AND `name` = ? AND `icon` = ''",
+                        arrayOf<Any>(emoji, TransactionType.EXPENSE.name, name)
+                    )
+                }
+                for ((name, emoji) in DefaultLedgerSeed.incomeCategorySeeds) {
+                    db.execSQL(
+                        "UPDATE `categories` SET `icon` = ? WHERE `type` = ? AND `name` = ? AND `icon` = ''",
+                        arrayOf<Any>(emoji, TransactionType.INCOME.name, name)
+                    )
+                }
+                db.execSQL(
+                    "UPDATE `categories` SET `icon` = ? WHERE `icon` = ''",
+                    arrayOf<Any>(DefaultLedgerSeed.FALLBACK_CATEGORY_EMOJI)
+                )
             }
         }
 
-        private fun seedDefaultConfig(db: SupportSQLiteDatabase) {
+        private val seedCallback = object : Callback() {
+            override fun onCreate(db: SupportSQLiteDatabase) {
+                super.onCreate(db)
+                seedCurrencies(db)
+                DefaultLedgerSeed.expenseCategorySeeds.forEachIndexed { index, (name, emoji) ->
+                    db.execSQL(
+                        "INSERT OR IGNORE INTO `categories` (`name`, `type`, `sortOrder`, `icon`) VALUES (?, ?, ?, ?)",
+                        arrayOf<Any>(name, TransactionType.EXPENSE.name, index, emoji)
+                    )
+                }
+                DefaultLedgerSeed.incomeCategorySeeds.forEachIndexed { index, (name, emoji) ->
+                    db.execSQL(
+                        "INSERT OR IGNORE INTO `categories` (`name`, `type`, `sortOrder`, `icon`) VALUES (?, ?, ?, ?)",
+                        arrayOf<Any>(name, TransactionType.INCOME.name, index, emoji)
+                    )
+                }
+            }
+        }
+
+        private fun seedCurrencies(db: SupportSQLiteDatabase) {
             for (c in DefaultLedgerSeed.currencies) {
                 db.execSQL(
                     """
@@ -229,20 +277,6 @@ abstract class LedgerDatabase : RoomDatabase() {
                     )
                 )
             }
-
-            DefaultLedgerSeed.expenseCategories.forEachIndexed { index, name ->
-                db.execSQL(
-                    "INSERT OR IGNORE INTO `categories` (`name`, `type`, `sortOrder`) VALUES (?, ?, ?)",
-                    arrayOf<Any>(name, TransactionType.EXPENSE.name, index)
-                )
-            }
-
-            DefaultLedgerSeed.incomeCategories.forEachIndexed { index, name ->
-                db.execSQL(
-                    "INSERT OR IGNORE INTO `categories` (`name`, `type`, `sortOrder`) VALUES (?, ?, ?)",
-                    arrayOf<Any>(name, TransactionType.INCOME.name, index)
-                )
-            }
         }
 
         fun getInstance(context: Context): LedgerDatabase {
@@ -252,7 +286,7 @@ abstract class LedgerDatabase : RoomDatabase() {
                     LedgerDatabase::class.java,
                     "pocket_ledger.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .addCallback(seedCallback)
                     .build()
                     .also { INSTANCE = it }
