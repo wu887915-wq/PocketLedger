@@ -36,7 +36,7 @@ object CsvReportExporter {
 
     fun buildMonthlyCsv(
         report: MonthlyReport,
-        latestRates: Map<Currency, Double>,
+        latestRates: Map<String, Double>,
         timeZone: TimeZone = TimeZone.getDefault()
     ): String {
         val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).apply {
@@ -63,7 +63,7 @@ object CsvReportExporter {
             val baseCents = tx.effectiveBaseAmountInCents(latestRates)
             val typeLabel = if (tx.type == TransactionType.EXPENSE) "支出" else "收入"
             val statusLabel = when {
-                tx.currency == Currency.CNY -> "基准币种"
+                tx.currency == BASE_CURRENCY_CODE -> "基准币种"
                 tx.rateStatus == RateStatus.ESTIMATED -> "实时预估"
                 else -> "已锁定"
             }
@@ -72,7 +72,7 @@ object CsvReportExporter {
                 dateFormat.format(Date(tx.timestamp)),
                 typeLabel,
                 tx.category,
-                tx.currency.code,
+                tx.currency,
                 formatCentsPlain(tx.amountInCents),
                 String.format(Locale.US, "%.4f", effectiveRate),
                 statusLabel,

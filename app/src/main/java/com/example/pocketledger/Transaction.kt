@@ -8,6 +8,8 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToLong
 
+const val BASE_CURRENCY_CODE = "CNY"
+
 enum class TransactionType {
     EXPENSE, INCOME
 }
@@ -17,32 +19,21 @@ enum class RateStatus {
     ESTIMATED
 }
 
-enum class Currency(
-    val code: String,
-    val symbol: String,
-    val defaultRateToBase: Double
-) {
-    CNY("CNY", "¥", 1.0),
-    HKD("HKD", "HK$", 0.92),
-    USD("USD", "$", 7.25),
-    JPY("JPY", "JP¥", 0.048)
-}
-
 @Entity(tableName = "transactions")
 data class Transaction(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0L,
     val type: TransactionType,
     val amountInCents: Long,
-    val currency: Currency,
+    val currency: String,
     val exchangeRateToBase: Double,
     val rateStatus: RateStatus = RateStatus.LOCKED,
     val category: String,
     val note: String = "",
     val timestamp: Long = System.currentTimeMillis()
 ) {
-    fun effectiveRate(latestRates: Map< Currency, Double >): Double {
-        if (currency == Currency.CNY) return 1.0
+    fun effectiveRate(latestRates: Map<String, Double>): Double {
+        if (currency == BASE_CURRENCY_CODE) return 1.0
         return if (rateStatus == RateStatus.ESTIMATED) {
             latestRates[currency] ?: exchangeRateToBase
         } else {
@@ -50,8 +41,8 @@ data class Transaction(
         }
     }
 
-    fun effectiveBaseAmountInCents(latestRates: Map< Currency, Double >): Long {
-        if (currency == Currency.CNY) return amountInCents
+    fun effectiveBaseAmountInCents(latestRates: Map<String, Double>): Long {
+        if (currency == BASE_CURRENCY_CODE) return amountInCents
         return (amountInCents * effectiveRate(latestRates)).roundToLong()
     }
 }

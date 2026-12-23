@@ -81,7 +81,7 @@ object MonthlyStatsCalculator {
     fun calculate(
         yearMonth: YearMonthKey,
         transactions: List<Transaction>,
-        latestRates: Map<Currency, Double>
+        latestRates: Map<String, Double>
     ): MonthlyReport {
         var totalExpenseCents = 0L
         var totalIncomeCents = 0L
@@ -92,7 +92,7 @@ object MonthlyStatsCalculator {
 
         for (tx in transactions) {
             val baseCents = tx.effectiveBaseAmountInCents(latestRates)
-            if (tx.currency != Currency.CNY && tx.rateStatus == RateStatus.ESTIMATED) {
+            if (tx.currency != BASE_CURRENCY_CODE && tx.rateStatus == RateStatus.ESTIMATED) {
                 estimatedCount++
             }
             when (tx.type) {

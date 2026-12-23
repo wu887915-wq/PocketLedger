@@ -38,7 +38,8 @@ private val CategoryChartPalette = listOf(
 @Composable
 fun MonthlyStatsScreen(
     dao: TransactionDao,
-    latestRates: Map<Currency, Double>,
+    latestRates: Map<String, Double>,
+    currencyMap: Map<String, CurrencyEntity>,
     rateSyncStatus: String,
     snackbarHostState: SnackbarHostState,
     onEditTransaction: (Transaction) -> Unit,
@@ -205,6 +206,7 @@ fun MonthlyStatsScreen(
                 TransactionRow(
                     transaction = item,
                     latestRates = latestRates,
+                    currencyMap = currencyMap,
                     onEdit = { onEditTransaction(item) },
                     onDelete = { onDeleteTransaction(item) }
                 )

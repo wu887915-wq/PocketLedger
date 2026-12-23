@@ -1,0 +1,125 @@
+package com.example.pocketledger
+
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "currencies")
+data class CurrencyEntity(
+    @PrimaryKey
+    val code: String,
+    val name: String,
+    val symbol: String,
+    val defaultRateToBase: Double,
+    val isCustom: Boolean = false,
+    val usageCount: Int = 0,
+    val lastUsedAt: Long = 0L
+)
+
+@Entity(
+    tableName = "categories",
+    indices = [Index(value = ["type", "name"], unique = true, name = "index_categories_type_name")]
+)
+data class CategoryEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val name: String,
+    val type: TransactionType,
+    val sortOrder: Int = 0
+)
+
+@Entity(tableName = "templates")
+data class TransactionTemplateEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val name: String,
+    val type: TransactionType,
+    val amountInCents: Long,
+    val currency: String,
+    val category: String,
+    val note: String = "",
+    val sortOrder: Int = 0
+)
+
+object DefaultLedgerSeed {
+    val currencies: List<CurrencyEntity> = listOf(
+        CurrencyEntity("CNY", "人民币", "¥", 1.0, isCustom = false, usageCount = 3, lastUsedAt = 3L),
+        CurrencyEntity("HKD", "港币", "HK$", 0.92, isCustom = false, usageCount = 2, lastUsedAt = 2L),
+        CurrencyEntity("USD", "美元", "$", 7.25, isCustom = false, usageCount = 1, lastUsedAt = 1L),
+        CurrencyEntity("JPY", "日元", "JP¥", 0.048, isCustom = false, usageCount = 0, lastUsedAt = 0L),
+        CurrencyEntity("EUR", "欧元", "€", 7.85, isCustom = false, usageCount = 0, lastUsedAt = 0L),
+        CurrencyEntity("GBP", "英镑", "£", 9.20, isCustom = false, usageCount = 0, lastUsedAt = 0L),
+        CurrencyEntity("SGD", "新加坡元", "S$", 5.40, isCustom = false, usageCount = 0, lastUsedAt = 0L),
+        CurrencyEntity("AUD", "澳元", "A$", 4.75, isCustom = false, usageCount = 0, lastUsedAt = 0L),
+        CurrencyEntity("CAD", "加元", "C$", 5.25, isCustom = false, usageCount = 0, lastUsedAt = 0L),
+        CurrencyEntity("KRW", "韩元", "₩", 0.0052, isCustom = false, usageCount = 0, lastUsedAt = 0L),
+        CurrencyEntity("CHF", "瑞士法郎", "CHF ", 8.15, isCustom = false, usageCount = 0, lastUsedAt = 0L),
+        CurrencyEntity("THB", "泰铢", "฿", 0.21, isCustom = false, usageCount = 0, lastUsedAt = 0L),
+        CurrencyEntity("MYR", "马来西亚林吉特", "RM", 1.62, isCustom = false, usageCount = 0, lastUsedAt = 0L),
+        CurrencyEntity("NZD", "新西兰元", "NZ$", 4.35, isCustom = false, usageCount = 0, lastUsedAt = 0L)
+    )
+
+    val expenseCategories: List<String> = listOf("餐饮", "交通", "购物", "娱乐", "学习", "其他")
+    val incomeCategories: List<String> = listOf("工资", "奖金", "兼职", "理财", "报销", "其他")
+
+    fun symbolFor(code: String, currencyMap: Map<String, CurrencyEntity>): String {
+        return currencyMap[code]?.symbol
+            ?: currencies.find { it.code == code }?.symbol
+            ?: "$code "
+    }
+}
+
+object CurrencySelectorLogic {
+    fun topCurrencies(
+        allCurrencies: List<CurrencyEntity>,
+        selectedCode: String? = null,
+        topCount: Int = 3
+    ): List<CurrencyEntity> {
+        if (allCurrencies.isEmpty()) return emptyList()
+        val sorted = allCurrencies.sortedWith(
+            compareByDescending<CurrencyEntity> { it.usageCount }
+                .thenByDescending { it.lastUsedAt }
+                .thenBy { it.code }
+        )
+        val top = sorted.take(topCount).toMutableList()
+        if (selectedCode != null && top.none { it.code == selectedCode }) {
+            allCurrencies.find { it.code == selectedCode }?.let { top.add(it) }
+        }
+        return top
+    }
+
+    fun normalizeCurrencyCode(raw: String): String =
+        raw.trim().uppercase()
+
+    fun isValidCurrencyCode(code: String): Boolean =
+        code.matches(Regex("^[A-Z]{2,6}$"))
+}
+
+object TemplateTransactionBuilder {
+    fun buildFromTemplate(
+        template: TransactionTemplateEntity,
+        latestRates: Map<String, Double>,
+        currencyMap: Map<String, CurrencyEntity>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Transaction {
+        val resolvedRate = if (template.currency == BASE_CURRENCY_CODE) {
+            1.0
+        } else {
+            latestRates[template.currency]
+                ?: currencyMap[template.currency]?.defaultRateToBase
+                ?: DefaultLedgerSeed.currencies.find { it.code == template.currency }?.defaultRateToBase
+                ?: 1.0
+        }
+        return Transaction(
+            id = 0L,
+            type = template.type,
+            amountInCents = template.amountInCents,
+            currency = template.currency,
+            exchangeRateToBase = resolvedRate,
+            rateStatus = RateStatus.LOCKED,
+            category = template.category,
+            note = template.note,
+            timestamp = nowMillis
+        )
+    }
+}

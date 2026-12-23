@@ -8,25 +8,37 @@ object RateCache {
 
     fun saveRates(
         context: Context,
-        rates: Map< Currency, Double >,
+        rates: Map<String, Double>,
         dateLabel: String
     ) {
         val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
         prefs.edit().apply {
-            rates.forEach { (currency, rate) ->
-                putString("rate_${currency.code}", rate.toString())
+            rates.forEach { (code, rate) ->
+                putString("rate_$code", rate.toString())
             }
-            putString(KEY_SYNC_DATE, dateLabel)
+            if (dateLabel.isNotBlank()) {
+                putString(KEY_SYNC_DATE, dateLabel)
+            }
             apply()
         }
     }
 
-    fun loadRates(context: Context): Map< Currency, Double > {
+    fun loadRates(
+        context: Context,
+        currencies: List<CurrencyEntity> = DefaultLedgerSeed.currencies
+    ): Map<String, Double> {
         val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-        return Currency.entries.associateWith { currency ->
-            prefs.getString("rate_${currency.code}", null)?.toDoubleOrNull()
-                ?: currency.defaultRateToBase
+        val result = mutableMapOf(BASE_CURRENCY_CODE to 1.0)
+        currencies.forEach { currency ->
+            val rate = if (currency.code == BASE_CURRENCY_CODE) {
+                1.0
+            } else {
+                prefs.getString("rate_${currency.code}", null)?.toDoubleOrNull()
+                    ?: currency.defaultRateToBase
+            }
+            result[currency.code] = rate
         }
+        return result
     }
 
     fun loadSyncDate(context: Context): String? {
