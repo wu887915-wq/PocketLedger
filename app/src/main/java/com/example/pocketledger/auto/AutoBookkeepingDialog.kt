@@ -30,6 +30,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.pocketledger.R
 import com.example.pocketledger.ui.theme.LedgerTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun AutoBookkeepingDialog(
@@ -38,19 +40,48 @@ fun AutoBookkeepingDialog(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
     val ledgerColors = LedgerTheme.colors
 
     var settings by remember { mutableStateOf(AutoBookkeepingPrefs.load(context)) }
     var hasListenerAccess by remember {
         mutableStateOf(AutoBookkeepingPrefs.isNotificationAccessGranted(context))
     }
+    var isServiceConnected by remember {
+        mutableStateOf(PaymentNotificationListenerService.isConnected)
+    }
+    var recentLogs by remember {
+        mutableStateOf(AutoBookkeepingPrefs.loadDiagnosticLogs(context))
+    }
     var pendingSimulation by remember { mutableStateOf<Pair<String, String>?>(null) }
 
-    // 从系统设置返回时自动刷新权限状态
+    fun refreshRuntimeStatus() {
+        hasListenerAccess = AutoBookkeepingPrefs.isNotificationAccessGranted(context)
+        isServiceConnected = PaymentNotificationListenerService.isConnected
+        recentLogs = AutoBookkeepingPrefs.loadDiagnosticLogs(context)
+    }
+
+    // 打开弹窗时若已授权但断开，主动请求系统重连
+    LaunchedEffect(Unit) {
+        if (hasListenerAccess && !isServiceConnected) {
+            PaymentNotificationListenerService.requestRebindService(context)
+            delay(500)
+            refreshRuntimeStatus()
+        }
+    }
+
+    // 从系统设置返回时自动刷新权限与连接状态
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasListenerAccess = AutoBookkeepingPrefs.isNotificationAccessGranted(context)
+                if (hasListenerAccess && !PaymentNotificationListenerService.isConnected) {
+                    PaymentNotificationListenerService.requestRebindService(context)
+                }
+                scope.launch {
+                    delay(400)
+                    refreshRuntimeStatus()
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -65,14 +96,28 @@ fun AutoBookkeepingDialog(
         if (granted && queued != null) {
             postSimulatedPaymentNotification(context, queued.first, queued.second)
             onFeedback("已发送模拟支付通知，稍候自动入账")
+            scope.launch {
+                delay(700)
+                refreshRuntimeStatus()
+            }
         } else if (!granted) {
             onFeedback("需要通知发送权限才能测试模拟通知")
         }
     }
 
     fun triggerSimulation(title: String, body: String) {
+        refreshRuntimeStatus()
         if (!hasListenerAccess) {
             onFeedback("请先开启系统的「通知使用权」")
+            return
+        }
+        if (!isServiceConnected) {
+            PaymentNotificationListenerService.forceToggleRebind(context)
+            onFeedback("监听服务未连接，已尝试强制重连，请等 1 秒后再试")
+            scope.launch {
+                delay(1000)
+                refreshRuntimeStatus()
+            }
             return
         }
         if (!settings.enabled) {
@@ -86,6 +131,10 @@ fun AutoBookkeepingDialog(
         if (granted) {
             postSimulatedPaymentNotification(context, title, body)
             onFeedback("已发送模拟通知，请查看自动记账结果")
+            scope.launch {
+                delay(700)
+                refreshRuntimeStatus()
+            }
         } else {
             pendingSimulation = title to body
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -107,7 +156,7 @@ fun AutoBookkeepingDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // 权限状态与授权入口
+                // 权限与服务连接状态
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.background,
@@ -124,34 +173,43 @@ fun AutoBookkeepingDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "系统通知使用权",
+                                text = "监听服务状态",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium
                             )
+                            val (statusText, statusBg, statusFg) = when {
+                                !hasListenerAccess -> Triple(
+                                    "未授权",
+                                    ledgerColors.expenseContainer,
+                                    ledgerColors.expense
+                                )
+                                isServiceConnected -> Triple(
+                                    "运行中",
+                                    ledgerColors.incomeContainer,
+                                    ledgerColors.income
+                                )
+                                else -> Triple(
+                                    "已断开，需重连",
+                                    ledgerColors.estimatedContainer,
+                                    ledgerColors.estimated
+                                )
+                            }
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (hasListenerAccess) {
-                                    ledgerColors.incomeContainer
-                                } else {
-                                    ledgerColors.estimatedContainer
-                                }
+                                color = statusBg
                             ) {
                                 Text(
-                                    text = if (hasListenerAccess) "已授权" else "未授权",
+                                    text = statusText,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = if (hasListenerAccess) {
-                                        ledgerColors.income
-                                    } else {
-                                        ledgerColors.estimated
-                                    },
+                                    color = statusFg,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }
                         }
 
                         Text(
-                            text = "纯本地解析，不上传任何数据。若系统「通知使用权」开关呈灰色，请先点「应用信息」→ 右上角 ⋮ → 允许受限设置。",
+                            text = "纯本地解析不上传数据。若隔夜或换包后状态显示「已断开」，点下方「重连监听」即可恢复；建议在「应用信息 → 电池」设为「无限制」防后台被杀。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -162,15 +220,28 @@ fun AutoBookkeepingDialog(
                         ) {
                             Button(
                                 onClick = {
-                                    val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                                    context.startActivity(intent)
+                                    if (hasListenerAccess && !isServiceConnected) {
+                                        PaymentNotificationListenerService.forceToggleRebind(context)
+                                        onFeedback("已触发系统重新绑定监听服务")
+                                        scope.launch {
+                                            delay(900)
+                                            refreshRuntimeStatus()
+                                        }
+                                    } else {
+                                        val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                        context.startActivity(intent)
+                                    }
                                 },
                                 shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text(
-                                    text = if (hasListenerAccess) "管理权限" else "去开启授权",
+                                    text = when {
+                                        !hasListenerAccess -> "去开启授权"
+                                        !isServiceConnected -> "重连监听"
+                                        else -> "管理权限"
+                                    },
                                     fontSize = 13.sp
                                 )
                             }
@@ -210,6 +281,9 @@ fun AutoBookkeepingDialog(
                             onCheckedChange = { checked ->
                                 AutoBookkeepingPrefs.setEnabled(context, checked)
                                 settings = AutoBookkeepingPrefs.load(context)
+                                if (checked && hasListenerAccess) {
+                                    PaymentNotificationListenerService.requestRebindService(context)
+                                }
                             }
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -253,23 +327,18 @@ fun AutoBookkeepingDialog(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium
                         )
-                        Text(
-                            text = "发送一条真实本地通知，验证自动抓取、多币种折算与小组件联动：",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                         OutlinedButton(
                             onClick = {
                                 triggerSimulation(
                                     title = "微信支付",
-                                    body = "微信支付：向星巴克付款¥18.50，已支付成功"
+                                    body = "已支付28.50"
                                 )
                             },
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("模拟微信支出 (¥18.50)", fontSize = 13.sp)
+                            Text("模拟微信支出（已支付28.50）", fontSize = 13.sp)
                         }
                         OutlinedButton(
                             onClick = {
@@ -282,7 +351,7 @@ fun AutoBookkeepingDialog(
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("模拟支付宝外币支出 (HK$45.00)", fontSize = 13.sp)
+                            Text("模拟支付宝外币支出（HK$45.00）", fontSize = 13.sp)
                         }
                         OutlinedButton(
                             onClick = {
@@ -295,7 +364,67 @@ fun AutoBookkeepingDialog(
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("模拟微信收款 (¥66.00)", fontSize = 13.sp)
+                            Text("模拟微信收款（¥66.00）", fontSize = 13.sp)
+                        }
+                    }
+                }
+
+                // 最近通知诊断记录
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.background,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "最近监听记录",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(
+                                    onClick = { refreshRuntimeStatus() },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                ) {
+                                    Text("刷新", fontSize = 12.sp)
+                                }
+                                if (recentLogs.isNotEmpty()) {
+                                    TextButton(
+                                        onClick = {
+                                            AutoBookkeepingPrefs.clearDiagnosticLogs(context)
+                                            recentLogs = emptyList()
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                    ) {
+                                        Text("清空", fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                        }
+
+                        if (recentLogs.isEmpty()) {
+                            Text(
+                                text = "暂无记录。收到微信/支付宝或模拟通知后，这里会显示实际抓取原文与识别结果。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            recentLogs.forEach { entry ->
+                                Text(
+                                    text = entry,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }

@@ -26,6 +26,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.pocketledger.auto.AutoBookkeepingDialog
+import com.example.pocketledger.auto.AutoBookkeepingPrefs
+import com.example.pocketledger.auto.PaymentNotificationListenerService
 import com.example.pocketledger.ui.components.CategoryAvatar
 import com.example.pocketledger.ui.components.CurrencyBadge
 import com.example.pocketledger.ui.components.DateSectionHeader
@@ -176,6 +178,11 @@ fun LedgerHomeScreen(
 
     LaunchedEffect(Unit) {
         syncRatesAndSettle()
+        if (AutoBookkeepingPrefs.load(context).enabled &&
+            AutoBookkeepingPrefs.isNotificationAccessGranted(context)
+        ) {
+            PaymentNotificationListenerService.requestRebindService(context)
+        }
     }
 
     val saveCustomCurrency: suspend (CurrencyEntity) -> String? = { entity ->

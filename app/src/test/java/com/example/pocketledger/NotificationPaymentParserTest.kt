@@ -151,4 +151,38 @@ class NotificationPaymentParserTest {
         assertNotNull(simOk)
         assertEquals(1850L, simOk!!.amountInCents)
     }
+
+    @Test
+    fun parse_realWechatBareAmountAndFoldedPrefix() {
+        // Real WeChat format: title="微信支付", text="已支付28.50" (no ¥ and no 元)
+        val bare = NotificationPaymentParser.parse(
+            packageName = NotificationPaymentParser.PACKAGE_WECHAT,
+            title = "微信支付",
+            text = "已支付28.50"
+        )
+        assertNotNull(bare)
+        assertEquals(TransactionType.EXPENSE, bare!!.type)
+        assertEquals("CNY", bare.currencyCode)
+        assertEquals(2850L, bare.amountInCents)
+
+        // Folded notification prefix: "[2条]微信支付: 已支付 35.80元"
+        val folded = NotificationPaymentParser.parse(
+            packageName = NotificationPaymentParser.PACKAGE_WECHAT,
+            title = "微信支付",
+            text = "[2条]微信支付: 已支付 35.80元"
+        )
+        assertNotNull(folded)
+        assertEquals(TransactionType.EXPENSE, folded!!.type)
+        assertEquals("CNY", folded.currencyCode)
+        assertEquals(3580L, folded.amountInCents)
+
+        // Real WeChat format with ¥: title="微信支付", text="已支付¥19.90"
+        val withSymbol = NotificationPaymentParser.parse(
+            packageName = NotificationPaymentParser.PACKAGE_WECHAT,
+            title = "微信支付",
+            text = "已支付¥19.90"
+        )
+        assertNotNull(withSymbol)
+        assertEquals(1990L, withSymbol!!.amountInCents)
+    }
 }

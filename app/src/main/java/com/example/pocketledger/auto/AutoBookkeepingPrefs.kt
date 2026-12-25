@@ -3,6 +3,9 @@ package com.example.pocketledger.auto
 import android.content.ComponentName
 import android.content.Context
 import android.provider.Settings
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class AutoBookkeepingSettings(
     val enabled: Boolean,
@@ -17,7 +20,10 @@ object AutoBookkeepingPrefs {
     private const val KEY_ALIPAY = "auto_alipay"
     private const val KEY_LAST_FINGERPRINT = "last_fingerprint"
     private const val KEY_LAST_TIME = "last_time"
+    private const val KEY_RECENT_LOGS = "recent_logs"
     private const val DEDUP_WINDOW_MS = 60_000L
+    private const val MAX_LOG_ENTRIES = 6
+    private const val LOG_DELIMITER = "\n---LOG---\n"
 
     fun load(context: Context): AutoBookkeepingSettings {
         val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -66,6 +72,34 @@ object AutoBookkeepingPrefs {
             .putLong(KEY_LAST_TIME, nowMillis)
             .apply()
         return false
+    }
+
+    @Synchronized
+    fun appendDiagnosticLog(context: Context, entry: String) {
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val timeLabel = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+        val line = "[$timeLabel] $entry"
+        val existing = loadDiagnosticLogs(context).toMutableList()
+        existing.add(0, line)
+        val trimmed = existing.take(MAX_LOG_ENTRIES)
+        prefs.edit()
+            .putString(KEY_RECENT_LOGS, trimmed.joinToString(LOG_DELIMITER))
+            .apply()
+    }
+
+    fun loadDiagnosticLogs(context: Context): List<String> {
+        val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_RECENT_LOGS, null)
+            .orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return raw.split(LOG_DELIMITER).filter { it.isNotBlank() }
+    }
+
+    fun clearDiagnosticLogs(context: Context) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_RECENT_LOGS)
+            .apply()
     }
 
     fun isNotificationAccessGranted(context: Context): Boolean {

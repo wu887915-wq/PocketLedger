@@ -10,8 +10,14 @@ data class ParsedPaymentNotification(
     val amountInCents: Long,
     val currencyCode: String,
     val note: String,
-    val fingerprint: String
+    val fingerprint: String,
+    val isSimulator: Boolean = false
 )
+
+sealed class ParseOutcome {
+    data class Matched(val payment: ParsedPaymentNotification) : ParseOutcome()
+    data class Ignored(val reason: String) : ParseOutcome()
+}
 
 object NotificationPaymentParser {
     const val PACKAGE_WECHAT = "com.tencent.mm"
@@ -51,6 +57,8 @@ object NotificationPaymentParser {
 
     private const val NUMBER_PATTERN = "(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?"
 
+    private val foldedCountPrefixRegex = Regex("^\\[\\d+条]\\s*")
+
     private val explicitCnyRegex = Regex(
         "(?:实扣|实付|实际扣款|扣除|折合|人民币|RMB|CNY)\\s*[¥￥]?\\s*($NUMBER_PATTERN)\\s*元?",
         RegexOption.IGNORE_CASE
@@ -64,6 +72,11 @@ object NotificationPaymentParser {
     private val suffixCurrencyRegex = Regex(
         "($NUMBER_PATTERN)\\s*(元|人民币|港币|港元|美元|美金|日元|欧元|英镑|新币|新加坡元|澳元|加元|韩元|泰铢|林吉特|澳门元|HKD|USD|JPY|EUR|GBP|SGD|AUD|CAD|KRW|THB|MYR|NZD|CNY|RMB)",
         RegexOption.IGNORE_CASE
+    )
+
+    // 兜底匹配无货币符号/无“元”的真实通知，例如：微信支付 / 已支付28.50
+    private val actionBareAmountRegex = Regex(
+        "(?:已支付|支付成功|已付款|付款成功|付款|扣费成功|扣费|扣款成功|扣款|消费|支出|收款到账|收款|到账|金额|支付)\\s*[:：]?\\s*($NUMBER_PATTERN)"
     )
 
     private val merchantPatterns = listOf(
@@ -86,6 +99,20 @@ object NotificationPaymentParser {
         wechatEnabled: Boolean = true,
         alipayEnabled: Boolean = true
     ): ParsedPaymentNotification? {
+        return when (val outcome = parseWithReason(packageName, title, text, channelId, wechatEnabled, alipayEnabled)) {
+            is ParseOutcome.Matched -> outcome.payment
+            is ParseOutcome.Ignored -> null
+        }
+    }
+
+    fun parseWithReason(
+        packageName: String,
+        title: String,
+        text: String,
+        channelId: String? = null,
+        wechatEnabled: Boolean = true,
+        alipayEnabled: Boolean = true
+    ): ParseOutcome {
         val isSimulator = packageName == PACKAGE_SELF_SIMULATOR &&
                 channelId == TEST_NOTIFICATION_CHANNEL_ID
 
@@ -97,17 +124,18 @@ object NotificationPaymentParser {
             }
             packageName == PACKAGE_WECHAT && wechatEnabled -> PACKAGE_WECHAT
             packageName == PACKAGE_ALIPAY && alipayEnabled -> PACKAGE_ALIPAY
-            else -> return null
+            else -> return ParseOutcome.Ignored("非监听目标或开关未开启")
         }
 
-        val cleanTitle = title.trim()
-        val cleanText = text.trim()
+        val cleanTitle = foldedCountPrefixRegex.replace(title.trim(), "").trim()
+        val cleanText = foldedCountPrefixRegex.replace(text.trim(), "").trim()
         val fullText = "$cleanTitle $cleanText".trim()
-        if (fullText.isEmpty()) return null
+        if (fullText.isEmpty()) return ParseOutcome.Ignored("通知内容为空")
 
         // 1. 排除明确的非交易通知
-        if (rejectKeywords.any { fullText.contains(it, ignoreCase = true) }) {
-            return null
+        val rejected = rejectKeywords.firstOrNull { fullText.contains(it, ignoreCase = true) }
+        if (rejected != null) {
+            return ParseOutcome.Ignored("已过滤非交易词($rejected)")
         }
 
         // 2. 校验来源支付上下文，过滤普通聊天和营销消息
@@ -116,32 +144,35 @@ object NotificationPaymentParser {
             PACKAGE_ALIPAY -> alipayPaymentContextKeywords.any { fullText.contains(it) }
             else -> false
         }
-        if (!hasContext) return null
+        if (!hasContext) return ParseOutcome.Ignored("未命中支付上下文")
 
         // 3. 判定收支类型（优先匹配明确收入词，避免「微信支付：收款到账」误判为支出）
         val type = when {
             incomeSignals.any { fullText.contains(it) } -> TransactionType.INCOME
             expenseSignals.any { fullText.contains(it) } -> TransactionType.EXPENSE
-            else -> return null
+            else -> return ParseOutcome.Ignored("未识别收支方向")
         }
 
-        // 4. 提取币种与整数分值（优先人民币实扣价，无人民币实扣时取外币原价）
-        val chosen = pickBestAmount(fullText) ?: return null
-        if (chosen.amountInCents <= 0L) return null
+        // 4. 提取币种与整数分值（优先人民币实扣价，其次外币原价，最后裸数字金额）
+        val chosen = pickBestAmount(fullText) ?: return ParseOutcome.Ignored("未识别有效金额")
+        if (chosen.amountInCents <= 0L) return ParseOutcome.Ignored("金额无效")
 
         val sourceLabel = if (effectivePackage == PACKAGE_ALIPAY) "支付宝" else "微信支付"
         val note = buildNote(sourceLabel, cleanTitle, cleanText)
         val normalizedSnippet = fullText.replace(Regex("\\s+"), " ").take(48)
         val fingerprint = "$effectivePackage|${type.name}|${chosen.currencyCode}|${chosen.amountInCents}|$normalizedSnippet"
 
-        return ParsedPaymentNotification(
-            sourcePackage = effectivePackage,
-            sourceLabel = sourceLabel,
-            type = type,
-            amountInCents = chosen.amountInCents,
-            currencyCode = chosen.currencyCode,
-            note = note,
-            fingerprint = fingerprint
+        return ParseOutcome.Matched(
+            ParsedPaymentNotification(
+                sourcePackage = effectivePackage,
+                sourceLabel = sourceLabel,
+                type = type,
+                amountInCents = chosen.amountInCents,
+                currencyCode = chosen.currencyCode,
+                note = note,
+                fingerprint = fingerprint,
+                isSimulator = isSimulator
+            )
         )
     }
 
@@ -168,6 +199,15 @@ object NotificationPaymentParser {
             val code = mapTokenToCurrencyCode(match.groupValues[2])
             if (code != null && cents != null && cents > 0L) {
                 candidates.add(AmountCandidate(code, cents, isExplicitCnySettlement = false))
+            }
+        }
+
+        if (candidates.isEmpty()) {
+            actionBareAmountRegex.findAll(fullText).forEach { match ->
+                val cents = parseDecimalToCents(match.groupValues[1])
+                if (cents != null && cents > 0L) {
+                    candidates.add(AmountCandidate(BASE_CURRENCY_CODE, cents, isExplicitCnySettlement = false))
+                }
             }
         }
 
